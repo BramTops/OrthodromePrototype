@@ -19,10 +19,10 @@ function Modal({ title, children, onClose, wide }: { title: ReactNode; children:
 export type Col<T> ={ key: string; label: string; title?: string; value(r: T): number | string; render?(r: T): ReactNode; num?: boolean };
 
 /** Sortable table. While the pointer is over the rows their order is frozen, so live values cannot move a row away from the cursor. */
-export function SortTable<T>({ rows, cols, initial, rowKey, onRow, active, alert, empty }: {
-  rows: T[]; cols: Col<T>[]; initial: string; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): boolean; empty?: string;
+export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, alert, empty }: {
+  rows: T[]; cols: Col<T>[]; initial: string; asc?: boolean; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): boolean; empty?: string;
 }) {
-  const [sort, setSort] = useState({ key: initial, desc: true });
+  const [sort, setSort] = useState({ key: initial, desc: !asc });
   const [frozen, setFrozen] = useState<(string | number)[] | null>(null);
   const col = cols.find(c => c.key === sort.key)!;
   let sorted = [...rows].sort((a, b) => {
@@ -158,25 +158,26 @@ function AircraftTypes() {
 
 export function ExpandDialog() {
   const { sim, act, select, setDialog } = useGame();
-  const [q, setQ] = useState('');
-  const rows = [...sim.airportsByCountry.keys()]
-    .map(cc => ({ cc, name: sim.countries.get(cc)?.name ?? cc, st: sim.countryStatus(cc), list: sim.airportsByCountry.get(cc)! }))
-    .filter(r => r.st !== 'locked' && (!q || r.name.toLowerCase().includes(q.toLowerCase())))
-    .map(r => ({ ...r, open: r.list.filter(a => sim.unlocked.has(a.i)).length, price: sim.countryPrice(r.cc) }));
+  const rows = sim.nearestCountries(5).map(r => ({ ...r, name: sim.countries.get(r.cc)?.name ?? r.cc, pop: sim.countries.get(r.cc)?.pop ?? 0, airports: sim.airportsByCountry.get(r.cc)!.length, price: sim.countryPrice(r.cc) }));
+  const next = sim.upcoming[0] && sim.airports[sim.upcoming[0].i];
+  const openNext = () => act(() => {
+    const i = sim.openNextAirport();
+    if (typeof i === 'string') return i;
+    setDialog(null); select({ kind: 'airport', i });
+  });
   return (
     <Modal wide title="Expand" onClose={() => setDialog(null)}>
       <div className="toolbar">
-        <input autoFocus placeholder="Filter countries…" value={q} onChange={e => setQ(e.target.value)} />
-        <span className="dim">Countries in reach of your best aircraft ({num(sim.reach())} km from any of your airports){sim.mustExpand && '. Your next country is free'}</span>
+        <button className="btn primary" disabled={!sim.canOpenNext()} title={sim.canOpenNext() ? 'Opens right away instead of on its planned date' : 'No airports left to open in your countries'} onClick={openNext}>
+          {next ? `Open ${next.city} (${next.iata}) now` : 'Open next airport now'}</button>
+        <span className="dim">Nearest countries in reach of your aircraft. Others can be unlocked from the map{sim.mustExpand && '. Your next country is free'}</span>
       </div>
-      <SortTable rows={rows} initial="status" rowKey={r => r.cc} onRow={r => select({ kind: 'country', cc: r.cc })} cols={[
+      <SortTable rows={rows} initial="km" asc rowKey={r => r.cc} onRow={r => select({ kind: 'country', cc: r.cc })} empty="No countries in reach" cols={[
         { key: 'name', label: 'Country', value: r => r.name, render: r => <b>{r.name}</b> },
-        { key: 'status', label: 'Status', value: r => (r.st === 'owned' ? 1 : 0), render: r => r.st === 'owned' ? <span className="good">Unlocked</span> : 'In reach' },
-        { key: 'pop', label: 'Population', num: true, value: r => sim.countries.get(r.cc)?.pop ?? 0, render: r => `${(sim.countries.get(r.cc)?.pop ?? 0).toFixed(1)}M` },
-        { key: 'ap', label: 'Airports', title: 'Open now / in total. They open by themselves once the country is yours', num: true, value: r => r.list.length, render: r => `${r.open} / ${r.list.length}` },
-        { key: 'act', label: '', value: r => r.price, render: r => r.st === 'owned'
-          ? <button className="btn small" onClick={e => { e.stopPropagation(); setDialog(null); select({ kind: 'country', cc: r.cc }); }}>Airports…</button>
-          : <button className="btn small primary" onClick={e => { e.stopPropagation(); act(() => sim.unlockCountry(r.cc)); }}>{r.price ? `Unlock ${money(r.price)}` : 'Choose (free)'}</button> },
+        { key: 'km', label: 'Distance', title: 'Between your nearest airport and theirs', num: true, value: r => r.km, render: r => `${num(r.km)} km` },
+        { key: 'pop', label: 'Population', num: true, value: r => r.pop, render: r => `${r.pop.toFixed(1)}M` },
+        { key: 'ap', label: 'Airports', title: 'They open by themselves once the country is yours', num: true, value: r => r.airports },
+        { key: 'act', label: '', value: r => r.price, render: r => <button className="btn small primary" onClick={e => { e.stopPropagation(); act(() => sim.unlockCountry(r.cc)); }}>{r.price ? `Unlock ${money(r.price)}` : 'Choose (free)'}</button> },
       ]} />
     </Modal>
   );

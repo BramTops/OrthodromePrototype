@@ -166,6 +166,16 @@ export class Sim {
     return this.availCache.set.has(cc) ? 'available' : 'locked';
   }
 
+  /** The n countries in reach closest to the open airports (km between nearest airports), nearest first. */
+  nearestCountries(n: number): { cc: string; km: number }[] {
+    const open = [...this.unlocked];
+    return [...this.airportsByCountry].filter(([cc]) => this.countryStatus(cc) === 'available')
+      .map(([cc, list]) => ({ cc, km: Math.min(...list.flatMap(a => open.map(o => R.distance(this.world, o, a.i)))) }))
+      .sort((x, y) => x.km - y.km).slice(0, n);
+  }
+  /** Whether an airport in the player's countries is announced or can still be. */
+  canOpenNext(): boolean { return this.upcoming.length > 0 || R.openable(this.world, this.state, this.ownedCountries).length > 0; }
+
   /** Countries that can start: 3 airports the first aircraft can link, and another country in its reach. */
   startCountries(): string[] {
     const types = [Sim.type('sparrow')];
@@ -257,6 +267,14 @@ export class Sim {
     if (this.countryStatus(cc) !== 'available') return 'Not in reach';
     const e = this.spend(this.countryPrice(cc)); if (e) return e;
     this.state.ownedCountries.add(cc); this.state.mustExpand = false; this.changed('countries'); return null;
+  }
+  /** Opens the announced airport now; without one, the next airport is picked as usual and opens at once. Free. */
+  openNextAirport(): number | string {
+    const s = this.state;
+    if (s.over || !this.canOpenNext()) return 'No airports left to open';
+    if (!s.upcoming.length) { s.growth = 1; this.changed('countries'); this.flush(); } // worldGrowth announces one
+    const next = s.upcoming[0];
+    next.day = s.day; this.changed('countries'); return next.i;
   }
   upgradeAirport(i: number): Result {
     const lvl = this.capLevel.get(i) ?? 1;
