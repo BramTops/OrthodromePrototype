@@ -1,0 +1,996 @@
+// Presentation only: reads sim state, never changes it. Player actions go through callbacks.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import type { Sim } from '../sim/sim';
+import type { Airport, Country } from '../sim/types';
+import { arcColor, type ColorMode } from './colors';
+import { TileLayer } from './tiles';
+import type { WorldAssets } from './world/ground';
+import { airportStep } from './world/models';
+import { World } from './world/World';
+
+export type Selection = { kind: 'airport'; i: number } | { kind: 'route'; id: number } | { kind: 'country'; cc: string } | null;
+
+export interface GlobeCallbacks {
+  onAirport(i: number): void;
+  onRoute(id: number): void;
+  onCountry(cc: string): void;
+  onEmpty(): void;
+  /** A connection was dragged from airport a to b. */
+  onConnect(a: number, b: number): void;
+  /** Popup while dragging: `to` = the airport it snapped to, null = still free, `km` from the start. */
+  quote(from: number, to: number | null, km: number): { html: string; ok: boolean };
+}
+
+/** Matches three.js SphereGeometry UVs, so equirectangular textures line up. */
+export function toVec(lat: number, lon: number, r = 1): THREE.Vector3 {
+  const phi = ((lon + 180) * Math.PI) / 180, theta = ((90 - lat) * Math.PI) / 180;
+  return new THREE.Vector3(-Math.cos(phi) * Math.sin(theta) * r, Math.cos(theta) * r, Math.sin(phi) * Math.sin(theta) * r);
+}
+export function toLatLon(v: THREE.Vector3): { lat: number; lon: number } {
+  const n = v.clone().normalize();
+  const lat = 90 - (Math.acos(n.y) * 180) / Math.PI;
+  let lon = (Math.atan2(n.z, -n.x) * 180) / Math.PI - 180;
+  if (lon < -180) lon += 360;
+  return { lat, lon };
+}
+
+const ARC_SEGMENTS = 32;
+const SNAP_PX = 34, UNSNAP_PX = 64; // a dragged connection snaps to an airport this close, and lets go again beyond the second distance
+const PULSE_S = 1.4; // airports with a queue that costs reputation
+const FLIGHT_MS = 1100;
+const PLANE_FRAME_MS = 1000 / 30;
+const FRAME_MARGIN = 48; // px kept free around framed points inside the free area
+const MIN_DIST = 1.18; // closest zoom: about 950 km top to bottom, so a country the size of Germany fits. Also bounds the ground detail needed
+const MAX_TILT = 36 * Math.PI / 180, TILT_FROM = 2.1; // 3D world only: the camera leans back from this distance on, most at MIN_DIST
+const MODELS_FROM = 1.8, MODELS_FULL = 1.66; // 3D world only: camera distances between which 3D models replace the flat icons
+// Reused scratch objects so per-frame and per-pointermove code does not allocate
+const _c = new THREE.Color(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+const _m = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
+const C_SEL = new THREE.Color('#ffd166'), C_UNLOCKED = new THREE.Color('#e8f8ff'), C_ALERT = new THREE.Color('#ff3355'),
+  C_OVER = new THREE.Color('#ff9f43'), C_SOON = new THREE.Color('#2be3a8'), // briefly overflowing; announced
+  C_WHITE = new THREE.Color('#ffffff');
+// Map icons on a 24-unit grid, same shapes as the UI icons (ui/icons.tsx): control tower and top-down plane (nose up)
+const TOWER_PATH = 'M6 2.5h12l-2 6.5h-8z M9.6 9h4.8v11h-4.8z M5.5 19.5h13v3h-13z';
+const PLANE_PATH = 'M12 1.8c.9 0 1.5 1 1.5 2.2v5.3l8 4.6v2.1l-8-2.3v4.6l2.4 1.8v1.7L12 20.9l-3.9 1v-1.7l2.4-1.8v-4.6l-8 2.3V14l8-4.6V4c0-1.2.6-2.2 1.5-2.2z';
+const OVERLAY_W = 1024, OVERLAY_H = 512, ID_W = 2048, ID_H = 1024;
+const BORDER_TOL_SQ = 0.00055 ** 2; // Douglas-Peucker tolerance (~3.5 km) for crisp borders with far fewer segments
+const BORDER_COLS = 12, BORDER_ROWS = 6; // 72 spatial buckets so off-screen / far-side borders are tightly culled
+
+/** Iterative Douglas-Peucker simplification on 3D globe points. */
+function simplifyRing(pts: THREE.Vector3[], tolSq: number): THREE.Vector3[] {
+  const n = pts.length;
+  if (n <= 3) return pts;
+  const keep = new Uint8Array(n);
+  keep[0] = keep[n - 1] = 1;
+  const stack: number[] = [0, n - 1];
+  while (stack.length) {
+    const b = stack.pop()!, a = stack.pop()!;
+    const A = pts[a], B = pts[b];
+    const abx = B.x - A.x, aby = B.y - A.y, abz = B.z - A.z;
+    const abLenSq = abx * abx + aby * aby + abz * abz;
+    let best = -1, bestD2 = tolSq;
+    for (let i = a + 1; i < b; i++) {
+      const P = pts[i];
+      const apx = P.x - A.x, apy = P.y - A.y, apz = P.z - A.z;
+      const t = abLenSq > 1e-12 ? Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / abLenSq)) : 0;
+      const dx = apx - t * abx, dy = apy - t * aby, dz = apz - t * abz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > bestD2) { bestD2 = d2; best = i; }
+    }
+    if (best >= 0) { keep[best] = 1; stack.push(a, best, best, b); }
+  }
+  const out: THREE.Vector3[] = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[i]);
+  return out;
+}
+
+interface AirportModelEntry { step: number; i: number; color: THREE.Color; strength: number; scale: number }
+interface BorderBucket { mesh: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>; sphere: THREE.Sphere }
+
+interface Arc { id: number; a: number; b: number; pts: THREE.Vector3[]; line: Line2; glow: Line2; edge: Line2 | null; shadow: THREE.Mesh | null; planes: number; trips: number }
+
+export class Globe {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private rig: THREE.PerspectiveCamera; // what the player and fly-to move, always looking straight down; the same object as `camera` for satellite images
+  private controls: OrbitControls;
+  private earth: THREE.Mesh;
+  private overlayCtx: CanvasRenderingContext2D;
+  private overlayTex: THREE.CanvasTexture;
+  private borderBuckets: BorderBucket[] = [];
+  private borderMat: THREE.LineBasicMaterial;
+  private borderRuns: [number, number, number][][] = []; // per country: [bucketIdx, startVert, endVert][]
+  private idMap: Uint8ClampedArray;
+  private countryList: Country[];
+  private airportModels: AirportModelEntry[] = [];
+  private airportModelsDirty = true;
+  private airportGeo = new THREE.BufferGeometry();
+  private airportMat: THREE.ShaderMaterial;
+  private planeGeo = new THREE.BufferGeometry();
+  private planeMat: THREE.ShaderMaterial;
+  private arcs = new Map<number, Arc>();
+  private labelLayer: HTMLDivElement;
+  private labels = new Map<number, HTMLDivElement>();
+  private labelPos = new Map<number, string>(); // last written transform ('' = hidden), avoids per-frame DOM writes
+  private tooltip: HTMLDivElement;
+  private airportVecs: THREE.Vector3[];
+  private headings: THREE.Vector3[] = []; // which way each airport model faces
+  private planeTypes = new Map<number, string>();
+  private hidden = new Set<number>(); // airports not drawn and not pickable (out-of-reach countries after the start)
+  private fly: { fromDir: THREE.Vector3; toDir: THREE.Vector3; fromDist: number; toDist: number; fx: number; fy: number; tx: number; ty: number; start: number } | null = null;
+  private offX = 0; private offY = 0; // px shift of the globe centre to the middle of the area between the panels
+  private framed = false; // first framing snaps instead of flying
+  private tiles: TileLayer | null = null; // satellite images
+  private world: World | null = null; // drawn 3D world
+  private overlayKey = '';
+  private airportKey = '';
+  private labelSelKey = '';
+  private lastPlanes = 0;
+  private needsRender = true; // scene and camera changes bypass the plane animation cap
+  private renderedClock = 0;
+  private planeFrame = -1;
+  private settleAt = 0;
+  profile: { draws: number; renderMs: number } | null = null;
+  private moved = false; // the controls also move the camera between frames (mouse wheel), which their update() then no longer reports
+  private viewDirty = true; // camera or label set changed, so HTML overlays must be repositioned
+  private pendingHover: PointerEvent | null = null;
+  private w = 1; private h = 1; // container size, cached so screen() never forces a layout
+  private selectedRoute: number | null = null;
+  private sim: Sim | null = null;
+  private clock = 0; // game days incl. fraction, for plane animation
+  private raf = 0;
+  private down: { x: number; y: number } | null = null;
+  /** New connection being dragged; `on` once the pointer really moved, `to` = airport it snapped to (-1 = none). */
+  private drag: { from: number; to: number; x: number; y: number; on: boolean } | null = null;
+  private dragLine: Line2;
+  private snapRing: HTMLDivElement;
+  private alertMat: THREE.ShaderMaterial;
+  private alertGeo = new THREE.BufferGeometry();
+  private alerts = 0; // airports with a queue that costs reputation
+
+  constructor(private container: HTMLElement, private airports: Airport[], countries: Country[], private cb: GlobeCallbacks,
+    private assets: WorldAssets | null, from: THREE.Vector3 | null) {
+    this.countryList = countries;
+    // Keep the globe at one pixel per CSS pixel without 4x MSAA so fill-rate and weak GPUs stay fast. HTML labels stay native resolution.
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 200);
+    this.camera.position.copy(from ?? toVec(30, 10, 3.2));
+    this.framed = !!from;
+    this.rig = assets ? this.camera.clone() : this.camera;
+    this.scene.add(this.camera);
+    this.controls = new OrbitControls(this.rig, this.renderer.domElement);
+    Object.assign(this.controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, minDistance: MIN_DIST, maxDistance: 9 });
+    this.controls.addEventListener('start', () => (this.fly = null));
+    this.controls.addEventListener('change', () => (this.moved = true));
+
+    // Lighting follows the camera so the side you look at is always lit
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(-1, 1, 1.5);
+    this.camera.add(sun);
+
+    const sphere = new THREE.SphereGeometry(1, assets ? 32 : 128, assets ? 16 : 64);
+    if (assets) {
+      // The 3D world is drawn first. Then its depth is replaced by this invisible smooth sphere, so mountains never hide
+      // borders, routes or airports, while the far side of the globe still does.
+      this.earth = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }));
+      this.earth.renderOrder = 0.9;
+      this.earth.onBeforeRender = r => r.clearDepth();
+    } else {
+      const tex = new THREE.TextureLoader().load('/data/earth.jpg', () => (this.needsRender = true));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      this.earth = new THREE.Mesh(sphere, new THREE.MeshPhongMaterial({ map: tex, shininess: 12, specular: new THREE.Color(0x223344) }));
+    }
+    this.scene.add(this.earth);
+    const redraw = () => (this.needsRender = this.viewDirty = true);
+
+    // Keep fills on the texture, but draw borders at one screen pixel at every zoom.
+    const oc = document.createElement('canvas');
+    oc.width = OVERLAY_W; oc.height = OVERLAY_H;
+    this.overlayCtx = oc.getContext('2d')!;
+    this.overlayTex = new THREE.CanvasTexture(oc);
+    this.overlayTex.colorSpace = THREE.SRGBColorSpace;
+    this.overlayTex.anisotropy = 1;
+    if (assets) this.world = new World(this.renderer, this.scene, assets, this.overlayTex, redraw); // colours the terrain itself with the overlay
+    else {
+      this.tiles = new TileLayer(this.scene, redraw);
+      const overlay = new THREE.Mesh(new THREE.SphereGeometry(1.0015, 128, 64),
+        new THREE.MeshBasicMaterial({ map: this.overlayTex, transparent: true, depthWrite: false }));
+      overlay.renderOrder = 1;
+      this.scene.add(overlay);
+    }
+
+    const bucketVerts: number[][] = Array.from({ length: BORDER_COLS * BORDER_ROWS }, () => []);
+    this.borderMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+    for (const country of countries) {
+      const runs: [number, number, number][] = [];
+      for (const ring of country.rings) {
+        const raw = ring.map(([lon, lat]) => toVec(lat, lon, this.radiusAt(lat, lon, 1.0015)));
+        const pts = simplifyRing(raw, BORDER_TOL_SQ);
+        for (let k = 1; k < pts.length; k++) {
+          const p0 = pts[k - 1], p1 = pts[k];
+          const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5, mz = (p0.z + p1.z) * 0.5;
+          const len = Math.hypot(mx, my, mz) || 1;
+          const lat = 90 - (Math.acos(Math.max(-1, Math.min(1, my / len))) * 180) / Math.PI;
+          let lon = (Math.atan2(mz, -mx) * 180) / Math.PI - 180;
+          if (lon < -180) lon += 360;
+          const row = Math.min(BORDER_ROWS - 1, Math.max(0, Math.floor((90 - lat) / (180 / BORDER_ROWS))));
+          const col = Math.min(BORDER_COLS - 1, Math.max(0, Math.floor(((lon + 180) % 360) / (360 / BORDER_COLS))));
+          const b = row * BORDER_COLS + col;
+          const arr = bucketVerts[b];
+          const start = arr.length / 3;
+          arr.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z);
+          const last = runs[runs.length - 1];
+          if (last && last[0] === b && last[2] === start) last[2] = start + 2;
+          else runs.push([b, start, start + 2]);
+        }
+      }
+      this.borderRuns.push(runs);
+    }
+    for (const verts of bucketVerts) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(new Uint8Array((verts.length / 3) * 4), 4, true));
+      geometry.computeBoundingSphere();
+      const mesh = new THREE.LineSegments(geometry, this.borderMat);
+      mesh.renderOrder = 1.5;
+      mesh.frustumCulled = false; // culled together with horizon test in loop()
+      mesh.visible = verts.length > 0;
+      this.scene.add(mesh);
+      this.borderBuckets.push({ mesh, sphere: geometry.boundingSphere! });
+    }
+
+    // Hidden id map for country picking: each country filled with its index as colour
+    const ic = document.createElement('canvas');
+    ic.width = ID_W; ic.height = ID_H;
+    const ictx = ic.getContext('2d', { willReadFrequently: true })!;
+    ictx.imageSmoothingEnabled = false;
+    countries.forEach((c, idx) => {
+      ictx.fillStyle = `rgb(${(idx + 1) & 255},${(idx + 1) >> 8},0)`;
+      this.tracePath(ictx, c, ID_W, ID_H);
+      ictx.fill('evenodd');
+    });
+    this.idMap = ictx.getImageData(0, 0, ID_W, ID_H).data;
+
+    // Atmosphere rim glow
+    const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.08, 64, 32), new THREE.ShaderMaterial({
+      side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+      vertexShader: 'varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'varying vec3 vN; void main(){ float i = pow(max(0.0, 0.62 - dot(vN, vec3(0,0,1.0))), 2.5); gl_FragColor = vec4(0.35,0.65,1.0,1.0) * i * 1.6; }',
+    }));
+    if (!assets) this.scene.add(atmosphere);
+
+    // Stars
+    const sp = new Float32Array(1500 * 3);
+    for (let i = 0; i < 1500; i++) {
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(60 + Math.random() * 40);
+      sp.set([v.x, v.y, v.z], i * 3);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    this.scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.8 })));
+
+    // Airports as round points with per-point size and colour
+    this.airportVecs = airports.map(a => toVec(a.lat, a.lon, this.radiusAt(a.lat, a.lon, 1.003)));
+    const ap = new Float32Array(airports.length * 3);
+    this.airportVecs.forEach((v, i) => ap.set([v.x, v.y, v.z], i * 3));
+    // Facing roughly south, towards the leaning camera, each turned a little differently
+    if (assets) this.headings = this.airportVecs.map((v, i) => {
+      const up = v.clone().normalize(), south = new THREE.Vector3(0, -1, 0).addScaledVector(up, up.y).normalize();
+      return south.applyAxisAngle(up, (((i * 0.618) % 1) - 0.5) * 1.1);
+    });
+    this.airportGeo.setAttribute('position', new THREE.BufferAttribute(ap, 3));
+    this.airportGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(airports.length * 3), 3));
+    this.airportGeo.setAttribute('size', new THREE.BufferAttribute(new Float32Array(airports.length), 1));
+    this.airportGeo.setAttribute('angle', new THREE.BufferAttribute(new Float32Array(airports.length), 1));
+    this.airportMat = this.pointMaterial(TOWER_PATH, 3, 30);
+    const apts = new THREE.Points(this.airportGeo, this.airportMat);
+    apts.renderOrder = 3;
+    this.scene.add(apts);
+
+    // Pulsing red halo below airports that turn people away. No depth test: the ground would cut off half of it when the camera leans
+    this.alertGeo.setAttribute('position', this.airportGeo.getAttribute('position'));
+    this.alertGeo.setAttribute('on', new THREE.BufferAttribute(new Float32Array(airports.length), 1));
+    this.alertMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false, uniforms: { px: { value: 50 }, t: { value: 0 } },
+      vertexShader: `attribute float on; uniform float px; void main(){ gl_PointSize = px;
+        gl_Position = on > 0.5 && dot(position, cameraPosition) > 1.0 ? projectionMatrix * modelViewMatrix * vec4(position, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }`,
+      fragmentShader: `uniform float t; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0;
+        float glow = (1.0 - smoothstep(0.15, 0.75, r)) * (0.5 + 0.4 * cos(t * 6.2832));
+        float ring = (1.0 - smoothstep(0.0, 0.1, abs(r - 0.25 - 0.65 * t))) * (1.0 - t);
+        float a = max(glow, ring); if (a < 0.01) discard; gl_FragColor = vec4(1.0, 0.1, 0.2, a); }`,
+    });
+    const halos = new THREE.Points(this.alertGeo, this.alertMat);
+    halos.renderOrder = 2.8;
+    halos.frustumCulled = false;
+    this.scene.add(halos);
+
+    this.dragLine = new Line2(new LineGeometry(), new LineMaterial({ linewidth: 4, transparent: true, depthWrite: false }));
+    this.dragLine.renderOrder = 2.9;
+    this.dragLine.frustumCulled = false;
+    this.dragLine.visible = false;
+    this.scene.add(this.dragLine);
+
+    const maxPlanes = 4000;
+    this.planeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPlanes * 3), 3));
+    this.planeGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(maxPlanes * 3).fill(1), 3));
+    this.planeGeo.setAttribute('size', new THREE.BufferAttribute(new Float32Array(maxPlanes).fill(0.02), 1));
+    this.planeGeo.setAttribute('angle', new THREE.BufferAttribute(new Float32Array(maxPlanes), 1));
+    this.planeGeo.setDrawRange(0, 0);
+    this.planeMat = this.pointMaterial(PLANE_PATH, 11, 26);
+    const planes = new THREE.Points(this.planeGeo, this.planeMat);
+    planes.renderOrder = 4;
+    planes.frustumCulled = false;
+    this.scene.add(planes);
+
+    this.labelLayer = document.createElement('div');
+    this.labelLayer.className = 'globe-labels';
+    container.appendChild(this.labelLayer);
+    this.tooltip = document.createElement('div');
+    this.tooltip.className = 'globe-tooltip';
+    this.snapRing = document.createElement('div');
+    this.snapRing.className = 'globe-snap';
+    container.append(this.snapRing, this.tooltip);
+
+    const el = this.renderer.domElement;
+    // Capture phase: runs before the camera controls see the event, so dragging from an own airport does not turn the globe
+    el.addEventListener('pointerdown', e => {
+      this.down = { x: e.clientX, y: e.clientY };
+      if (e.button !== 0 || !e.isPrimary) return;
+      const from = this.pickAirport(e.offsetX, e.offsetY);
+      if (!this.sim?.unlocked.has(from)) return;
+      this.drag = { from, to: -1, x: e.offsetX, y: e.offsetY, on: false };
+      this.controls.enableRotate = false;
+    }, true);
+    el.addEventListener('pointercancel', () => { this.down = null; this.endDrag(); });
+    el.addEventListener('pointerup', e => {
+      const d = this.drag;
+      if (d?.on) {
+        d.x = e.offsetX; d.y = e.offsetY;
+        this.dragUpdate();
+      }
+      this.endDrag();
+      if (d?.on) {
+        this.down = null;
+        if (d.to >= 0) this.cb.onConnect(d.from, d.to);
+        return;
+      }
+      if (this.down && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 5) this.click(e);
+      this.down = null;
+    });
+    el.addEventListener('pointermove', e => (this.pendingHover = e)); // picked once per frame in loop()
+    el.addEventListener('pointerleave', () => { this.pendingHover = null; if (!this.drag) this.tooltip.style.display = 'none'; });
+    window.addEventListener('resize', this.resize);
+    this.resize();
+    this.loop();
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener('resize', this.resize);
+    this.tiles?.dispose();
+    this.world?.dispose();
+    for (const b of this.borderBuckets) b.mesh.geometry.dispose();
+    this.borderMat.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss(); // switching the map style makes a new context; browsers allow only a few at once
+    this.container.innerHTML = '';
+  }
+
+  /** Where the camera is, to continue there with another map style. */
+  get viewpoint(): THREE.Vector3 { return this.rig.position.clone(); }
+
+  /** Radius for things lying on the ground: draped over the 3D terrain, or a fixed height above the smooth satellite globe. */
+  private radiusAt(lat: number, lon: number, flat: number) { return this.assets ? 1.0004 + this.assets.riseAt(lat, lon) : flat; }
+
+  private tilt(dist: number) { return this.world ? MAX_TILT * (1 - THREE.MathUtils.smoothstep(dist, MIN_DIST, TILT_FROM)) : 0; }
+
+  /** Leans the drawn camera back around the ground point the rig looks at, keeping its distance to that point. */
+  private lean() {
+    if (this.camera === this.rig) return;
+    const dist = this.rig.position.length(), a = this.tilt(dist);
+    _v.set(1, 0, 0).applyQuaternion(this.rig.quaternion);
+    _q.setFromAxisAngle(_v, a);
+    this.camera.quaternion.copy(this.rig.quaternion).premultiply(_q);
+    _v.copy(this.rig.position).divideScalar(dist);
+    this.camera.position.copy(_v).multiplyScalar(dist - 1).applyQuaternion(_q).add(_v);
+  }
+
+  /** Icon texture: red = fill, green = dark outline (so icons read on any ground). */
+  private iconTexture(path: string) {
+    const n = 64, c = document.createElement('canvas');
+    c.width = c.height = n;
+    const ctx = c.getContext('2d')!, p = new Path2D(path);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, n, n);
+    ctx.setTransform(n / 28, 0, 0, n / 28, (2 * n) / 28, (2 * n) / 28); // 24-grid plus 2 units margin for the outline
+    ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = ctx.fillStyle = '#0f0';
+    ctx.stroke(p); ctx.fill(p);
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = '#f00'; ctx.fill(p);
+    const tex = new THREE.CanvasTexture(c);
+    tex.flipY = false; // gl_PointCoord runs top-down, like the canvas
+    return tex;
+  }
+
+  /** Point sprites showing an icon, tinted per point; `angle` turns it clockwise on screen (radians, 0 = nose up). */
+  private pointMaterial(path: string, minPx: number, maxPx: number) {
+    return new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: { scale: { value: 1 }, show: { value: 1 }, map: { value: this.iconTexture(path) } },
+      vertexShader: `attribute float size; attribute vec3 color; attribute float angle; varying vec3 vC; varying float vA; uniform float scale; uniform float show;
+        void main(){ vC = color; vA = angle; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = size <= 0.0 ? 0.0 : clamp(size * scale / -mv.z, ${minPx.toFixed(1)}, ${maxPx.toFixed(1)}) * show; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform sampler2D map; varying vec3 vC; varying float vA;
+        void main(){ vec2 c = gl_PointCoord - 0.5; float s = sin(vA), k = cos(vA);
+          vec4 t = texture2D(map, vec2(k * c.x + s * c.y, -s * c.x + k * c.y) + 0.5);
+          float a = max(t.r, t.g); if (a < 0.03) discard;
+          gl_FragColor = vec4(mix(vec3(0.02, 0.04, 0.08), vC, t.r / a), a); }`,
+    });
+  }
+
+  private resize = () => {
+    const w = this.w = this.container.clientWidth, h = this.h = this.container.clientHeight;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    const ins = this.insets();
+    this.offX = (ins.left - ins.right) / 2; this.offY = (ins.top - ins.bottom) / 2;
+    this.applyOffset();
+    const scale = (h * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360);
+    this.airportMat.uniforms.scale.value = scale;
+    this.planeMat.uniforms.scale.value = scale;
+    for (const a of this.arcs.values()) {
+      (a.line.material as LineMaterial).resolution.set(w, h);
+      (a.glow.material as LineMaterial).resolution.set(w, h);
+    }
+    this.needsRender = this.viewDirty = true;
+  };
+
+  private tracePath(ctx: CanvasRenderingContext2D, c: Country, w: number, h: number) {
+    ctx.beginPath();
+    for (const ring of c.rings) {
+      ring.forEach(([lon, lat], k) => {
+        const x = ((lon + 180) / 360) * w, y = ((90 - lat) / 180) * h;
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+    }
+  }
+
+  // ---------- state sync ----------
+
+  setClock(days: number) { this.clock = days; }
+
+  update(sim: Sim, sel: Selection, mode: ColorMode) {
+    this.sim = sim;
+    const selAirport = sel?.kind === 'airport' ? sel.i : -1;
+    const selCountry = sel?.kind === 'country' ? sel.cc : '';
+    this.selectedRoute = sel?.kind === 'route' ? sel.id : null;
+    const selRoute = this.selectedRoute !== null ? sim.routes.find(r => r.id === this.selectedRoute) : undefined;
+
+    const upcoming = new Set(sim.upcoming.map(u => u.i));
+    // Country statuses only change when airports/countries are unlocked or range changes
+    const stateKey = `${sim.started}|${[...sim.unlocked].join(',')}|${[...sim.ownedCountries].join(',')}|${sim.reach()}|${[...upcoming].join(',')}`;
+    const over = sim.overflowing();
+    this.alerts = [...over.values()].filter(l => l === 'drain').length;
+    this.planeTypes = new Map(sim.planes.map(p => [p.id, p.type]));
+    const akey = `${stateKey}|${[...sim.capLevel.values()].join('')}|${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
+    const okey = `${stateKey}|${selCountry}`;
+    const status = akey !== this.airportKey || okey !== this.overlayKey
+      ? new Map(this.countryList.map(c => [c.cc, sim.started ? sim.countryStatus(c.cc) : 'locked'])) : null;
+    // Before the start, the selected country's start airports are shown as if unlocked
+    const preview = new Set(!sim.started && selCountry ? sim.startAirports(selCountry) : []);
+    if (status) this.needsRender = true;
+
+    // Countries overlay, only redrawn when something changed
+    if (status && okey !== this.overlayKey) {
+      this.overlayKey = okey;
+      const ctx = this.overlayCtx;
+      ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H);
+      const colorAttrs = this.borderBuckets.map(b => b.mesh.geometry.getAttribute('color') as THREE.BufferAttribute);
+      const tint = new THREE.Color();
+      for (const [index, c] of this.countryList.entries()) {
+        const s = status.get(c.cc)!;
+        this.tracePath(ctx, c, OVERLAY_W, OVERLAY_H);
+        ctx.fillStyle = c.cc === selCountry ? 'rgba(255,209,102,0.28)'
+          : !sim.started ? 'rgba(0,0,0,0)'
+          : s === 'owned' ? 'rgba(76,201,240,0.16)' : s === 'available' ? 'rgba(255,209,102,0.10)' : 'rgba(0,8,20,0.32)';
+        ctx.fill('evenodd');
+        const selected = c.cc === selCountry;
+        tint.setHex(selected ? 0xffd166 : s === 'owned' ? 0x8cdcff : 0xe6edf5);
+        const alpha = selected ? 0.85 : s === 'owned' ? 0.65 : 0.24;
+        for (const [b, start, end] of this.borderRuns[index]) {
+          const attr = colorAttrs[b];
+          for (let v = start; v < end; v++) attr.setXYZW(v, tint.r, tint.g, tint.b, alpha);
+        }
+      }
+      for (const attr of colorAttrs) attr.needsUpdate = true;
+      this.overlayTex.needsUpdate = true;
+    }
+
+    // Airports
+    if (status && akey !== this.airportKey) {
+      this.airportKey = akey;
+      this.hidden.clear();
+      const col = this.airportGeo.getAttribute('color') as THREE.BufferAttribute;
+      const size = this.airportGeo.getAttribute('size') as THREE.BufferAttribute;
+      const on = this.alertGeo.getAttribute('on') as THREE.BufferAttribute;
+      const models = this.world?.symbols.airports;
+      if (models) { this.airportModels = []; this.airportModelsDirty = true; }
+      this.airports.forEach((a, i) => {
+        let c: THREE.Color, s: number;
+        if (i === selAirport || (selRoute && (selRoute.a === i || selRoute.b === i))) { c = C_SEL; s = 0.045; }
+        else if (over.has(i)) { c = over.get(i) === 'drain' ? C_ALERT : C_OVER; s = 0.045; }
+        else if (sim.unlocked.has(i) || preview.has(i)) { c = C_UNLOCKED; s = a.large ? 0.04 : 0.032; }
+        else if (upcoming.has(i)) { c = C_SOON; s = 0.03; }
+        else { c = C_UNLOCKED; s = 0; this.hidden.add(i); } // owner: invisible until announced
+        const icon = models ? _c.copy(c).convertLinearToSRGB() : c; // the icon shader skips this step, too dark on the 3D world
+        col.setXYZ(i, icon.r, icon.g, icon.b);
+        size.setX(i, s);
+        on.setX(i, over.get(i) === 'drain' ? 1 : 0);
+        // Announced airports are smaller
+        const open = sim.unlocked.has(i) || preview.has(i);
+        if (models && s) this.airportModels.push({
+          step: airportStep(sim.airportCapacity(i)), i,
+          color: c, strength: c === C_ALERT ? 0.35 : open ? 0 : 0.18, scale: open ? 1 : 0.68,
+        });
+      });
+      col.needsUpdate = true; size.needsUpdate = true; on.needsUpdate = true;
+    }
+
+    // Route arcs
+    const alive = new Set<number>();
+    for (const r of sim.routes) {
+      alive.add(r.id);
+      let arc = this.arcs.get(r.id);
+      if (!arc) { arc = this.makeArc(r.id, r.a, r.b); this.needsRender = true; }
+      const st = sim.routeStats.get(r.id);
+      const cap2 = (st?.capacity ?? 0) * 2;
+      const value = !st ? 0 : mode === 'saturation' ? (cap2 ? st.carried / cap2 : 0)
+        : mode === 'profit' ? st.revenue - st.cost : cap2 ? st.desired / cap2 : 0;
+      const selected = r.id === this.selectedRoute;
+      const lm = arc.line.material as LineMaterial, gm = arc.glow.material as LineMaterial;
+      const color = arcColor(mode, value);
+      const width = selected ? 4.5 : 1.6 + Math.min(3, cap2 / 300);
+      const trips = st?.roundTrips ?? 0;
+      if (gm.color.equals(color) && lm.linewidth === width && arc.glow.visible === selected
+        && arc.planes === r.planes.length && arc.trips === trips) continue;
+      this.needsRender = true;
+      arc.planes = r.planes.length;
+      arc.trips = trips;
+      lm.color.copy(color);
+      if (selected) lm.color.lerp(C_WHITE, 0.35);
+      lm.linewidth = width;
+      if (arc.edge) { const em = arc.edge.material as LineMaterial; em.linewidth = width + 2.5; }
+      gm.color.copy(color);
+      arc.glow.visible = selected;
+    }
+    for (const [id, arc] of this.arcs) if (!alive.has(id)) {
+      this.needsRender = true;
+      this.scene.remove(arc.line, arc.glow);
+      if (arc.edge) this.scene.remove(arc.edge); // shares the geometry of the line
+      if (arc.shadow) { this.scene.remove(arc.shadow); arc.shadow.geometry.dispose(); }
+      arc.line.geometry.dispose(); arc.glow.geometry.dispose();
+      this.arcs.delete(id);
+    }
+
+    // Labels for unlocked airports
+    let labelsChanged = false;
+    for (const i of [...sim.unlocked, ...upcoming]) if (!this.labels.has(i)) {
+      const d = document.createElement('div');
+      d.className = 'globe-label';
+      this.labelLayer.appendChild(d);
+      this.labels.set(i, d);
+      this.viewDirty = labelsChanged = true;
+    }
+    for (const [i, d] of this.labels) {
+      const text = this.airports[i].iata + (upcoming.has(i) ? ` · ${sim.dateText(sim.upcoming.find(u => u.i === i)!.day)}` : '');
+      if (d.textContent !== text) { d.textContent = text; d.classList.toggle('soon', upcoming.has(i)); }
+    }
+    const labelSelKey = `${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}`;
+    if (labelsChanged || labelSelKey !== this.labelSelKey) {
+      this.labelSelKey = labelSelKey;
+      for (const [i, d] of this.labels) d.classList.toggle('sel', i === selAirport || !!selRoute && (selRoute.a === i || selRoute.b === i));
+    }
+  }
+
+  private arcPoints(a: THREE.Vector3, b: THREE.Vector3): THREE.Vector3[] {
+    const ra = a.length(), rb = b.length();
+    const A = a.clone().normalize(), Bv = b.clone().normalize();
+    const w = A.angleTo(Bv), h = 0.004 + 0.22 * (w / Math.PI);
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= ARC_SEGMENTS; k++) {
+      const t = k / ARC_SEGMENTS;
+      const p = w < 1e-6 ? A.clone()
+        : A.clone().multiplyScalar(Math.sin((1 - t) * w)).add(Bv.clone().multiplyScalar(Math.sin(t * w))).divideScalar(Math.sin(w));
+      pts.push(p.normalize().multiplyScalar(ra + (rb - ra) * t + h * Math.sin(Math.PI * t)));
+    }
+    return pts;
+  }
+
+  private makeArc(id: number, a: number, b: number): Arc {
+    const pts = this.arcPoints(this.airportVecs[a], this.airportVecs[b]);
+    const flat = pts.flatMap(p => [p.x, p.y, p.z]);
+    const res = new THREE.Vector2(this.container.clientWidth, this.container.clientHeight);
+    const mk = (width: number, opacity: number, additive: boolean) => {
+      const g = new LineGeometry(); g.setPositions(flat);
+      const m = new LineMaterial({ color: 0xffffff, linewidth: width, transparent: true, opacity, depthWrite: false, resolution: res });
+      if (additive) m.blending = THREE.AdditiveBlending;
+      const l = new Line2(g, m); l.renderOrder = additive ? 2 : 2.5;
+      this.scene.add(l);
+      return l;
+    };
+    const line = mk(2, 0.95, false);
+    let edge: Line2 | null = null, shadow: THREE.Mesh | null = null;
+    if (this.world) { // dark edge and ground shadow lift routes off the drawn world
+      const m = (line.material as LineMaterial).clone();
+      m.color.set('#06121f'); m.linewidth = 4.5;
+      edge = new Line2(line.geometry, m); edge.renderOrder = 2.4;
+      shadow = this.world.symbols.routeShadow(pts);
+      this.scene.add(edge, shadow);
+    }
+    const arc: Arc = { id, a, b, pts, planes: 0, trips: 0, line, glow: mk(16, this.world ? 0.14 : 0.35, true), edge, shadow };
+    this.arcs.set(id, arc);
+    return arc;
+  }
+
+  // ---------- camera ----------
+
+  private applyOffset() {
+    this.camera.setViewOffset(this.w, this.h, -this.offX, -this.offY, this.w, this.h);
+  }
+
+  /** Free screen area between the HTML panels, read from the DOM so it follows window size and the open card. */
+  private insets() {
+    const c = this.container.getBoundingClientRect();
+    let left = 0, right = 0, bottom = 0;
+    document.querySelectorAll('.panel.left, .start').forEach(e => (left = Math.max(left, e.getBoundingClientRect().right - c.left)));
+    document.querySelectorAll('.panel.right').forEach(e => (right = Math.max(right, c.right - e.getBoundingClientRect().left)));
+    document.querySelectorAll('.bottombar').forEach(e => (bottom = Math.max(bottom, c.bottom - e.getBoundingClientRect().top)));
+    return { left, right, top: 0, bottom }; // the map button at the top is small enough to ignore
+  }
+
+  private flyTo(dir: THREE.Vector3, dist: number, ox: number, oy: number, instant: boolean) {
+    this.fly = { fromDir: this.rig.position.clone().normalize(), toDir: dir.clone().normalize(), fromDist: this.rig.position.length(), toDist: dist,
+      fx: this.offX, fy: this.offY, tx: ox, ty: oy, start: performance.now() };
+    if (instant) { this.rig.position.copy(dir).setLength(dist); this.offX = ox; this.offY = oy; this.applyOffset(); this.fly = null; this.needsRender = this.viewDirty = true; }
+  }
+
+  /**
+   * Camera that fits all points into the area between the panels. The camera keeps looking at the globe centre; the centre is
+   * shifted to the middle of the free area with a view offset, and the distance is solved so every point projects inside it.
+   */
+  private frame(pts: THREE.Vector3[]) {
+    if (!pts.length) return;
+    const ins = this.insets();
+    const hw = Math.max(60, (this.w - ins.left - ins.right) / 2 - FRAME_MARGIN), hh = Math.max(60, (this.h - ins.top - ins.bottom) / 2 - FRAME_MARGIN);
+    const dir = new THREE.Vector3();
+    for (const p of pts) dir.add(p);
+    if (dir.lengthSq() < 1e-6) dir.copy(pts[0]);
+    dir.normalize();
+    const right = new THREE.Vector3(0, 1, 0).cross(dir);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(dir, right);
+    const f = (this.h / 2) / Math.tan((this.camera.fov * Math.PI) / 360); // px per unit at depth 1
+    let dist = MIN_DIST;
+    for (const p of pts) dist = Math.max(dist, p.dot(dir) + Math.max((Math.abs(p.dot(right)) * f) / hw, (Math.abs(p.dot(up)) * f) / hh));
+    // A leaning camera sees the points in perspective: step back until they all fit
+    const outside = () => {
+      const a = this.tilt(dist), c = Math.cos(a), s = Math.sin(a);
+      return pts.some(p => {
+        const y = p.dot(up), z = p.dot(dir) - 1, depth = dist - 1 - (z * c - y * s);
+        return depth <= 0 || Math.abs(p.dot(right)) * f > hw * depth || Math.abs(y * c + z * s) * f > hh * depth;
+      });
+    };
+    if (this.world) while (dist < this.controls.maxDistance && outside()) dist *= 1.01;
+    dist = Math.min(this.controls.maxDistance, dist);
+    const instant = !this.framed;
+    this.framed = true;
+    this.flyTo(dir, dist, (ins.left - ins.right) / 2, (ins.top - ins.bottom) / 2, instant);
+  }
+
+  /** Frames the selection, or all open and announced airports when nothing is selected. Call after the DOM (cards) has updated. */
+  frameSelection(sel: Selection) {
+    const sim = this.sim; if (!sim) return;
+    const arcPts = (id: number) => this.arcs.get(id)?.pts.filter((_, k) => k % 8 === 0) ?? []; // arc apex included
+    let pts: THREE.Vector3[] = [];
+    if (sel?.kind === 'route') pts = arcPts(sel.id);
+    else if (sel?.kind === 'airport') {
+      pts = [this.airportVecs[sel.i]];
+      for (const r of sim.routes) if (r.a === sel.i || r.b === sel.i) pts.push(...arcPts(r.id));
+    } else if (sel?.kind === 'country') {
+      pts = sim.started ? this.airports.flatMap((a, i) => (a.cc === sel.cc ? [this.airportVecs[i]] : []))
+        : sim.startAirports(sel.cc).map(i => this.airportVecs[i]);
+      const ring = this.countryList.find(x => x.cc === sel.cc)?.rings[0];
+      if (!pts.length && ring) pts = [toVec(ring[0][1], ring[0][0])];
+    } else pts = [...sim.unlocked, ...sim.upcoming.map(u => u.i)].map(i => this.airportVecs[i]);
+    this.frame(pts);
+  }
+
+  // ---------- picking ----------
+
+  private screen(v: THREE.Vector3) {
+    const p = _v.copy(v).project(this.camera);
+    return { x: (p.x + 1) / 2 * this.w, y: (1 - p.y) / 2 * this.h };
+  }
+  /** 0 = flat icons, 1 = 3D models. */
+  private nearness(dist: number) { return this.world ? 1 - THREE.MathUtils.smoothstep(dist, MODELS_FULL, MODELS_FROM) : 0; }
+  private facing(v: THREE.Vector3) { return v.dot(this.camera.position) > 1.0; }
+
+  private pickAirport(x: number, y: number): number {
+    let best = -1, bd = Infinity;
+    const st = this.sim, near = this.nearness(this.rig.position.length());
+    this.airports.forEach((a, i) => {
+      if (this.hidden.has(i) || !this.facing(this.airportVecs[i])) return;
+      const s = this.screen(this.airportVecs[i]);
+      const d = Math.hypot(s.x - x, s.y - y);
+      const reachPx = 8 * near + (st?.unlocked.has(i) ? 14 : st?.ownedCountries.has(a.cc) ? 10 : 7);
+      if (d < reachPx && d < bd) { bd = d; best = i; }
+    });
+    return best;
+  }
+  private pickRoute(x: number, y: number): number | null {
+    let best: number | null = null, bd = 7;
+    for (const arc of this.arcs.values()) {
+      let q = this.screen(arc.pts[0]);
+      for (let k = 0; k < arc.pts.length - 1; k++) {
+        const p = q;
+        q = this.screen(arc.pts[k + 1]);
+        if (!this.facing(arc.pts[k])) continue;
+        const dx = q.x - p.x, dy = q.y - p.y, l2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / l2));
+        const d = Math.hypot(x - (p.x + t * dx), y - (p.y + t * dy));
+        if (d < bd) { bd = d; best = arc.id; }
+      }
+    }
+    return best;
+  }
+  private pointerRay(x: number, y: number) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, -(y / this.h) * 2 + 1), this.camera);
+    return ray;
+  }
+  private pickCountry(x: number, y: number): string | null {
+    const hit = this.pointerRay(x, y).intersectObject(this.earth)[0];
+    if (!hit) return null;
+    const { lat, lon } = toLatLon(hit.point);
+    const px = Math.min(ID_W - 1, Math.floor(((lon + 180) / 360) * ID_W)), py = Math.min(ID_H - 1, Math.floor(((90 - lat) / 180) * ID_H));
+    const o = (py * ID_W + px) * 4, idx = this.idMap[o] + (this.idMap[o + 1] << 8) - 1;
+    return idx >= 0 ? this.countryList[idx]?.cc ?? null : null;
+  }
+
+  private local(e: PointerEvent) {
+    return { x: e.offsetX, y: e.offsetY };
+  }
+  private click(e: PointerEvent) {
+    const { x, y } = this.local(e);
+    const ap = this.pickAirport(x, y);
+    if (ap >= 0) return this.cb.onAirport(ap);
+    const rt = this.pickRoute(x, y);
+    if (rt !== null) return this.cb.onRoute(rt);
+    const cc = this.pickCountry(x, y);
+    if (cc) return this.cb.onCountry(cc);
+    this.cb.onEmpty();
+  }
+  /** Moves the dragged connection to the pointer, or to the airport it snaps to, and updates its popup. */
+  private dragUpdate() {
+    const d = this.drag!, sim = this.sim!;
+    const away = (i: number) => { const s = this.screen(this.airportVecs[i]); return Math.hypot(s.x - d.x, s.y - d.y); };
+    if (d.to >= 0 && (!this.facing(this.airportVecs[d.to]) || away(d.to) > UNSNAP_PX)) d.to = -1;
+    let best = -1, bd = SNAP_PX;
+    this.airports.forEach((_, i) => {
+      if (i === d.from || !sim.connectable(i) || !this.facing(this.airportVecs[i])) return;
+      const px = away(i);
+      if (px < bd) { bd = px; best = i; }
+    });
+    // Another airport takes over only when it is clearly the closer one, so the end does not flicker between neighbours
+    if (best >= 0 && (d.to < 0 || bd < away(d.to) / 2)) d.to = best;
+
+    const from = this.airportVecs[d.from];
+    let end = this.airportVecs[d.to];
+    if (!end) {
+      const { ray } = this.pointerRay(d.x, d.y);
+      // Off the globe: the point on its edge nearest to the pointer
+      end = ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), 1), new THREE.Vector3()) ?? ray.closestPointToPoint(new THREE.Vector3(), new THREE.Vector3());
+      end.setLength(from.length());
+    }
+    const { html, ok } = this.cb.quote(d.from, d.to < 0 ? null : d.to, from.angleTo(end) * 6371);
+    this.dragLine.geometry.dispose();
+    this.dragLine.geometry = new LineGeometry().setPositions(this.arcPoints(from, end).flatMap(p => [p.x, p.y, p.z]));
+    this.dragLine.material.resolution.set(this.w, this.h);
+    this.dragLine.material.color.set(!ok ? '#ff5470' : d.to < 0 ? '#ffffff' : '#2be3a8');
+    this.dragLine.visible = this.needsRender = true;
+
+    const s = d.to < 0 ? d : this.screen(end), no = ok ? '' : ' no';
+    this.snapRing.className = 'globe-snap' + no;
+    this.snapRing.style.display = d.to < 0 ? 'none' : 'block';
+    this.snapRing.style.transform = `translate(${s.x}px, ${s.y}px)`;
+    this.tooltip.className = 'globe-tooltip drag' + no;
+    this.tooltip.innerHTML = html;
+    this.tooltip.style.display = 'block';
+    const tw = this.tooltip.offsetWidth, x = s.x + 38 + tw > this.w ? s.x - 30 - tw : s.x + 30, y = Math.min(s.y + 24, this.h - this.tooltip.offsetHeight - 80); // stay above the bottom bar
+    this.tooltip.style.transform = `translate(${x}px, ${y}px)`;
+    this.renderer.domElement.style.cursor = 'crosshair';
+  }
+  private endDrag() {
+    if (!this.drag) return;
+    this.drag = null;
+    this.controls.enableRotate = true;
+    this.dragLine.visible = false;
+    this.needsRender = true;
+    this.snapRing.style.display = this.tooltip.style.display = 'none';
+    this.tooltip.className = 'globe-tooltip';
+    this.renderer.domElement.style.cursor = 'grab';
+  }
+  private hover(e: PointerEvent) {
+    if (this.drag && this.down) {
+      this.drag.x = e.offsetX; this.drag.y = e.offsetY;
+      if (!this.drag.on && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) >= 5) { this.drag.on = true; this.fly = null; }
+    }
+    if (this.down) return;
+    const { x, y } = this.local(e);
+    const ap = this.pickAirport(x, y);
+    let html = '';
+    if (ap >= 0) {
+      const a = this.airports[ap];
+      html = `<b>${a.iata}</b> ${a.city || a.name}<br><span>${a.name}</span>${this.sim?.unlocked.has(ap) ? '<br><span>Drag to another airport to connect</span>' : ''}`;
+    } else {
+      const rt = this.pickRoute(x, y);
+      const r = rt !== null ? this.sim?.routes.find(q => q.id === rt) : undefined;
+      if (r) html = `<b>${this.airports[r.a].iata} – ${this.airports[r.b].iata}</b> ${Math.round(r.dist).toLocaleString('en-US')} km`;
+    }
+    this.renderer.domElement.style.cursor = html ? 'pointer' : 'grab';
+    this.tooltip.style.display = html ? 'block' : 'none';
+    if (html) { this.tooltip.innerHTML = html; this.tooltip.style.transform = `translate(${x + 14}px, ${y + 14}px)`; }
+  }
+
+  // ---------- frame ----------
+
+  private loop = (now = performance.now()) => {
+    this.raf = requestAnimationFrame(this.loop);
+    const flying = !!this.fly;
+    if (this.fly) {
+      const f = this.fly;
+      const t = Math.min(1, Math.max(0, (now - f.start) / FLIGHT_MS));
+      const e = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+      _q.setFromUnitVectors(f.fromDir, f.toDir);
+      const dir = _v.copy(f.fromDir).applyQuaternion(_q2.identity().slerp(_q, e));
+      // Arc out a little mid-flight for long hops
+      const lift = Math.sin(Math.PI * e) * Math.min(1.2, f.fromDir.angleTo(f.toDir) * 0.6);
+      this.rig.position.copy(dir.multiplyScalar(f.fromDist + (f.toDist - f.fromDist) * e + lift));
+      this.offX = f.fx + (f.tx - f.fx) * e; this.offY = f.fy + (f.ty - f.fy) * e;
+      this.applyOffset();
+      this.needsRender = this.viewDirty = true;
+      if (t >= 1) this.fly = null;
+    }
+    const dist = this.rig.position.length();
+    this.controls.rotateSpeed = Math.min(1, (dist - 1) * 0.5);
+    this.controls.zoomSpeed = 0.8;
+    this.controls.update();
+    if (this.moved || flying) {
+      this.moved = false;
+      this.needsRender = this.viewDirty = true;
+      if (!this.settleAt) this.tiles?.pauseRequests();
+      this.settleAt = now + 120;
+    } else if (this.settleAt && now >= this.settleAt) {
+      this.settleAt = 0;
+      this.needsRender = this.viewDirty = true;
+    }
+    if (this.viewDirty) { this.lean(); this.camera.updateMatrixWorld(); }
+    if (this.pendingHover) { this.hover(this.pendingHover); this.pendingHover = null; }
+    if (this.drag?.on) this.dragUpdate(); // every frame: the camera, cash and prices can change under a still pointer
+
+    const frame = Math.floor(now / PLANE_FRAME_MS);
+    const animated = this.alerts > 0 || !!this.sim?.state.planeOps.size && this.clock !== this.renderedClock;
+    if (!this.needsRender && (!animated || frame === this.planeFrame)) return;
+    this.planeFrame = frame;
+    this.renderedClock = this.clock;
+    this.needsRender = false;
+    const start = this.profile ? performance.now() : 0;
+
+    // Planes: where the sim's ops system has them; flights are extrapolated between sim steps for smooth motion
+    const sim = this.sim;
+    if (sim) {
+      const pos = this.planeGeo.getAttribute('position') as THREE.BufferAttribute;
+      const col = this.planeGeo.getAttribute('color') as THREE.BufferAttribute;
+      const ang = this.planeGeo.getAttribute('angle') as THREE.BufferAttribute;
+      const ahead = Math.max(0, this.clock - sim.day);
+      const models = this.world?.symbols.planes;
+      if (models) for (const m of Object.values(models)) m.clear();
+      let n = 0;
+      for (const r of sim.routes) {
+        const arc = this.arcs.get(r.id);
+        if (!arc || !r.planes.length) continue;
+        const sel = r.id === this.selectedRoute;
+        r.planes.forEach(pid => {
+          const op = sim.state.planeOps.get(pid);
+          if (n >= pos.count || !op || op.mode === 'board' || op.left <= ahead) return; // only flying planes are shown
+          const along = Math.min(1, Math.max(0, 1 - (op.left - ahead) / op.dur));
+          const t = op.dir ? 1 - along : along;
+          const f = t * ARC_SEGMENTS, i0 = Math.min(ARC_SEGMENTS - 1, Math.floor(f));
+          const p = _v.copy(arc.pts[i0]).lerp(arc.pts[i0 + 1], f - i0);
+          pos.setXYZ(n, p.x, p.y, p.z);
+          // Heading on screen along the direction of travel
+          const s0 = this.screen(arc.pts[i0]), x0 = s0.x, y0 = s0.y, s1 = this.screen(arc.pts[i0 + 1]);
+          const sign = op.dir ? -1 : 1;
+          if (models) {
+            _v.set(pos.getX(n), pos.getY(n), pos.getZ(n)); // screen() used the scratch vector
+            _w.copy(arc.pts[i0 + 1]).sub(arc.pts[i0]).multiplyScalar(sign);
+            models[this.planeTypes.get(pid)!]?.add(_v, _w, sel ? C_SEL : C_WHITE, sel ? 0.45 : 0);
+          }
+          ang.setX(n, Math.atan2(sign * (s1.x - x0), -sign * (s1.y - y0)));
+          if (sel) col.setXYZ(n, 1, 0.82, 0.4); else col.setXYZ(n, 1, 1, 1);
+          n++;
+        });
+      }
+      if (models && (n > 0 || this.lastPlanes > 0)) for (const m of Object.values(models)) m.flush();
+      this.planeGeo.setDrawRange(0, n);
+      if (n > 0) {
+        pos.clearUpdateRanges(); pos.addUpdateRange(0, n * 3); pos.needsUpdate = true;
+        col.clearUpdateRanges(); col.addUpdateRange(0, n * 3); col.needsUpdate = true;
+        ang.clearUpdateRanges(); ang.addUpdateRange(0, n); ang.needsUpdate = true;
+      }
+      this.lastPlanes = n;
+    }
+
+    if (this.viewDirty && this.world) this.world.update(this.camera, this.h, dist);
+    this.world?.setTime(now / 1000);
+    const near = this.nearness(dist);
+    // Models also shrink while zooming out, so neighbouring airports stay apart until the icons take over
+    this.world?.symbols.setView(this.airportMat.uniforms.scale.value, near * (1 - 0.5 * THREE.MathUtils.smoothstep(dist, 1.25, MODELS_FULL)));
+    this.alertMat.uniforms.px.value = 54 + 90 * near;
+    this.alertMat.uniforms.t.value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : (now / 1000 / PULSE_S) % 1;
+    this.airportMat.uniforms.show.value = this.planeMat.uniforms.show.value = 1 - near;
+    if (this.viewDirty || this.airportModelsDirty) {
+      _frustum.setFromProjectionMatrix(_m.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+      if (this.viewDirty) {
+        const camLen = this.camera.position.length();
+        for (const b of this.borderBuckets) {
+          b.mesh.visible = b.mesh.geometry.attributes.position.count > 0
+            && b.sphere.center.dot(this.camera.position) + b.sphere.radius * camLen > 1.0
+            && _frustum.intersectsSphere(b.sphere);
+        }
+      }
+      if (this.world && near > 0) {
+        const models = this.world.symbols.airports;
+        models.forEach(m => m.clear());
+        _sphere.radius = 0.025;
+        for (const e of this.airportModels) {
+          const v = this.airportVecs[e.i];
+          _sphere.center.copy(v);
+          if (v.dot(this.camera.position) > 0.94 && _frustum.intersectsSphere(_sphere)) {
+            models[e.step].add(v, this.headings[e.i], e.color, e.strength, e.scale);
+          }
+        }
+        models.forEach(m => m.flush());
+        this.airportModelsDirty = false;
+      }
+    }
+    if (this.viewDirty && !this.settleAt) this.tiles?.update(this.camera, this.h * this.renderer.getPixelRatio());
+
+    // HTML overlays follow their airports; only touched when the view changed, and only changed values are written
+    if (this.viewDirty) for (const [i, d] of this.labels) {
+      const v = this.airportVecs[i];
+      let t = '';
+      if (this.facing(v) && dist <= 5.5) { const s = this.screen(v); t = `translate(${s.x + 8 + 32 * near}px, ${s.y - 8}px)`; }
+      if (this.labelPos.get(i) === t) continue;
+      this.labelPos.set(i, t);
+      d.style.display = t ? 'block' : 'none';
+      if (t) d.style.transform = t;
+    }
+    this.viewDirty = false;
+    this.renderer.render(this.scene, this.camera);
+    if (this.profile) {
+      this.profile.draws++;
+      this.profile.renderMs += performance.now() - start;
+    }
+  };
+}

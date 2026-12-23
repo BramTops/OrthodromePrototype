@@ -1,0 +1,52 @@
+# Orthodrome browser prototype
+
+Throwaway prototype to test whether the network puzzle is fun and the UI works. Spec: `gameplan.md` section 11.
+
+## Run
+
+Press **F3** to toggle the performance overlay. Each sample covers roughly one second. Browser FPS counts animation callbacks, globe FPS counts actual draws, and stalls count callback gaps over 50 ms. Render time measures CPU work submitting each draw, excluding GPU completion. Sim time covers the game clock and ticks per second of real time. Measure with the tab in the foreground.
+
+```
+npm install
+npm run dev        # open the printed URL
+```
+
+- `?demo=DE` (any country that can start) skips the start screen with 3 airports and 2 routes.
+- `?seed=123` replays a world (default: time-based; shown in the tooltip of the "Connected airports" stat). One seed drives all sim randomness (`rules.random`, state in `SimState.rng`); `new Sim(data, { seed, airports })` also takes the list of IATA codes that exist in the run.
+- New connection: drag from one of your airports to another. It snaps at 34 px and lets go again at 64 px (`SNAP_PX`, `UNSNAP_PX` in `Globe.ts`); the wheel still zooms while dragging.
+- Demand: every open airport generates single passengers for every other open airport, connected or not. They hop towards it by the earliest expected arrival; without a connection they wait at the reachable airport closest to it (`passengers.ts`, `systems/routing.ts`).
+- World: airports are invisible until announced. Those in your countries are announced and open by themselves (`systems/worldGrowth.ts`). Once all are open, time stands still until you pick the next country, for free. Buying a country earlier costs money. Connections to an announced airport can be bought ahead.
+- Losing: a queue above its limit for more than `overflowGraceDays` costs reputation, 0 = game over (`rep*` in `balance.ts`).
+- Score: open airports in the largest connected network. The connection dialog, the drag popup and closing a connection preview the change; the best per seed is kept in the browser.
+- Keys: Space pause, 1-5 = 1×/5×/20×/60×/240×, Esc closes the dialog, then the selection, then the open list. Pacing: 1× = 1 game hour per 8 real seconds (a ~150 km Sparrow round trip takes ~30 s).
+- Camera: selecting a route/airport/country frames it between the panels; nothing selected frames all unlocked airports.
+- `npm run simtest -- DE 500`: headless bot for balance probing that also checks that no passenger gets lost (`careless` = ignores overflowing queues, `spawnK=40` = try a balance value, `survey 150 DE,FR` = one line per country, `check` = plane economics); ends with the per-system timing report.
+- Browser console: `sim.state`, `sim.scheduler.report()`, `sim.scheduler.logs('routing')`.
+- `npm run build`: type-check + production build.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/sim/balance.ts` | All balance numbers, aircraft and research. Tune here |
+| `src/sim/sim.ts` | Sim facade: world, queries, player commands. No rendering code |
+| `src/sim/state.ts`, `rules.ts` | Plain-data sim state and types; pure shared game rules |
+| `src/sim/passengers.ts` | What one passenger does: choose a flight, queue, pay, arrive |
+| `src/sim/scheduler.ts` | Multi-rate scheduler in game time: signals, periods, slices, timings, per-system logs |
+| `src/sim/systems/` | One file per sim system; `index.ts` sets the run order (design: `gameplan.md` §7) |
+| `src/globe/` | Three.js globe, arcs, planes, picking; `tiles.ts` = satellite images |
+| `src/globe/world/` | Drawn 3D world: `World.ts` terrain levels of detail, trees, buildings; `shaders.ts` all colours, water, clouds, air; `models.ts` plane and airport models, `Symbols.ts` draws them |
+| `src/ui/` | React panels, cards and dialogs |
+| `scripts/build_data.py` | Converts raw data into `public/data/` |
+| `scripts/fetch_world.py`, `build_world.py` | Download and bake the terrain data of the 3D world |
+
+## Data
+
+The map has two styles, switched with the layers button at the top left (stored in the browser).
+
+**3D world** (default): no photos. `public/data/world/` holds measurements (slope, height, water, trees, urban, dryness, crops, ice) that the shaders turn into a picture, about 170 MB, loaded per visible tile and usable offline. Mountains are drawn 9x too high (`RELIEF`), trees and buildings are symbols of about 8 km. Close up, planes (one model per aircraft type) and airports (four models, by capacity: `airportStep`) have a fixed size on screen; from far away they are flat icons. Sources: MODIS land cover (NASA GIBS), Terrain Tiles on AWS (elevation, see their attribution list before release), Natural Earth rivers and places. To rebuild (`pip install numpy scipy pillow`): `python scripts/fetch_world.py`, put Natural Earth `ne_10m_rivers_lake_centerlines.geojson` in `data-raw/world3d/rivers.geojson`, then `python scripts/build_world.py <temp dir>` (about 9 GB temporary, 2-3 minutes).
+
+**Satellite**: close up, the globe streams NASA GIBS tiles at runtime (`src/globe/tiles.ts`): Blue Marble Next Generation (500 m) up to level 7, which is enough for the closest zoom (`MIN_DIST` in `Globe.ts`, about 950 km top to bottom). GIBS sends `Access-Control-Allow-Origin: *`, so nothing is stored locally and no setup is needed (needs internet). `data-raw/hires/` holds optional offline copies of some tiles and is not used by the app.
+
+Public domain: OurAirports (airports, runways), Natural Earth 50m countries and 10m populated places, NASA Blue Marble (via Wikimedia Commons, 3840×1920).
+To rebuild: download the raw files into `data-raw/` (see the script's file names), then `npm run data`.

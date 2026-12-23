@@ -1,0 +1,129 @@
+// Planes, every tick. A landing plane first lets everybody off (arrivals leave, transfers queue for their next flight), then
+// boards the longest waiting people for its next stop, spread over B.boardingH, and leaves. Everybody pays for the leg when
+// boarding (the ledger adds it to cash); measured rates feed the UI.
+import { B } from '../balance';
+import { deboard, payLeg } from '../passengers';
+import { operates, planeStats, roundTrips } from '../rules';
+import type { SystemDef } from '../scheduler';
+import type { Env, Plane, PlaneOp } from '../state';
+
+const BOARD_DAYS = B.boardingH / 24;
+
+/** Flight time per leg. Planes fly B.flyingHoursPerDay, so the leg is stretched to keep the round trips per day that
+ *  capacity, cost and demand are based on (the plane looks slower than its cruise speed, as before). */
+export function legDays(p: Plane, km: number) { return 1 / (2 * roundTrips(planeStats(p).speed, km)) - BOARD_DAYS; }
+
+/** Position in a plane's round trip, 0..1: board at a, fly to b, board at b, fly to a. */
+function phaseOf(op: PlaneOp, leg: number) {
+  const half = BOARD_DAYS + leg;
+  return (op.dir * half + (op.mode === 'board' ? BOARD_DAYS - op.left : half - op.left)) / (2 * half);
+}
+function place(op: PlaneOp, leg: number, phase: number) {
+  const half = BOARD_DAYS + leg;
+  let x = (((phase % 1) + 1) % 1) * 2 * half;
+  op.dir = x >= half ? 1 : 0;
+  x -= op.dir * half;
+  if (x < BOARD_DAYS) { op.mode = 'board'; op.left = BOARD_DAYS - x; op.dur = BOARD_DAYS; }
+  else { op.mode = 'fly'; op.left = half - x; op.dur = leg; }
+}
+
+/** Where the current leg of a plane starts and ends. */
+const origin = (op: PlaneOp) => (op.dir ? op.b : op.a);
+const goal = (op: PlaneOp) => (op.dir ? op.a : op.b);
+
+interface Unit { op: PlaneOp; seats: number; speed: number; leg: number }
+
+export const ops: SystemDef<Env> = {
+  id: 'ops',
+  every: 0,
+  run({ world, state: s }, ctx) {
+    const dt = ctx.dt, decay = Math.exp(-dt / B.rateDays);
+    const planes = new Map(s.planes.map(p => [p.id, p]));
+    const live = new Set<number>();
+    s.earned = 0;
+    s.measured.pax *= decay; s.measured.revenue *= decay; s.delivered.rate *= decay;
+    for (const q of s.queues.values()) q.joined *= decay;
+    for (const q of s.unrouted.values()) q.joined *= decay;
+    const land = (op: PlaneOp) => { const pax = op.pax; op.pax = []; deboard(world, s, goal(op), pax); };
+    for (const r of s.routes) {
+      let m = s.routeOps.get(r.id);
+      if (!m) s.routeOps.set(r.id, m = { pax: 0, revenue: 0 });
+      m.pax *= decay; m.revenue *= decay;
+      if (!operates(s, r)) continue;
+      const board = ({ op, seats }: Unit) => {
+        const want = Math.floor(seats * (1 - op.left / BOARD_DAYS) + 1e-6) - op.pax.length;
+        const q = s.queues.get(r.id * 2 + op.dir)!;
+        if (want <= 0 || !q.pax.length) return;
+        let rev = 0;
+        const on = q.pax.splice(0, want);
+        for (const p of on) { rev += payLeg(world, s, p, origin(op), goal(op), r.dist); op.pax.push(p); }
+        s.earned += rev;
+        for (const x of [m, s.measured]) { x.pax += on.length / B.rateDays; x.revenue += rev / B.rateDays; }
+        op.revenue += rev / B.rateDays;
+      };
+      const units: Unit[] = [], fresh = new Set<PlaneOp>();
+      const phase = new Map<PlaneOp, number>();
+      for (const id of r.planes) {
+        const p = planes.get(id)!, st = planeStats(p), leg = legDays(p, r.dist);
+        let op = s.planeOps.get(id);
+        if (op) phase.set(op, phaseOf(op, leg));
+        else {
+          op = { route: r.id, a: r.a, b: r.b, dir: 0, mode: 'board', left: BOARD_DAYS, dur: BOARD_DAYS, pax: [], revenue: 0, load: 0 };
+          s.planeOps.set(id, op);
+          fresh.add(op);
+        }
+        op.revenue *= decay;
+        live.add(id);
+        units.push({ op, seats: st.seats, speed: st.speed, leg });
+      }
+      // Fleet on the route changed: space planes of the same speed evenly over their round trip, keeping their order and
+      // the first one's position. Planes of different speeds are not spaced against each other (they would drift apart
+      // anyway). People on a plane that is moved to another leg, or back to the gate, are let off where they were going.
+      const roster = r.planes.join();
+      if (s.rosters.get(r.id) !== roster) {
+        s.rosters.set(r.id, roster);
+        for (const speed of new Set(units.map(u => u.speed))) {
+          const order = units.filter(u => u.speed === speed)
+            .sort((x, y) => (phase.get(x.op) ?? Infinity) - (phase.get(y.op) ?? Infinity) || 0);
+          if (order.length < 2) continue;
+          const anchor = phase.get(order[0].op) ?? 0;
+          order.forEach(({ op, leg }, k) => {
+            const next = { ...op };
+            place(next, leg, anchor + k / order.length);
+            if (!fresh.has(op) && (next.dir !== op.dir || (op.mode === 'fly' && next.mode === 'board'))) land(op);
+            Object.assign(op, { dir: next.dir, mode: next.mode, left: next.left, dur: next.dur });
+          });
+        }
+      }
+      // Advance in steps that end at the next landing or departure, so a plane never skips one
+      for (let t = 0; t < dt;) {
+        let step = dt - t;
+        for (const { op } of units) step = Math.min(step, op.left);
+        t += step;
+        for (const u of units) {
+          const op = u.op;
+          op.left -= step;
+          if (op.left <= 1e-12) op.left = 0;
+          if (op.mode === 'board') {
+            board(u);
+            if (op.left > 0) continue;
+            op.load = op.pax.length / u.seats;
+            op.mode = 'fly'; op.left = op.dur = u.leg;
+          } else if (op.left === 0) {
+            land(op);
+            op.dir = op.dir ? 0 : 1;
+            op.mode = 'board'; op.left = op.dur = BOARD_DAYS;
+          }
+        }
+      }
+    }
+    // Sold planes: whoever was on board gets off at the gate, or where they were flying to
+    for (const [id, op] of s.planeOps) if (!live.has(id)) {
+      s.planeOps.delete(id);
+      deboard(world, s, op.mode === 'fly' ? goal(op) : origin(op), op.pax);
+    }
+    const routes = new Set(s.routes.map(r => r.id));
+    for (const k of s.routeOps.keys()) if (!routes.has(k)) s.routeOps.delete(k);
+    for (const k of s.rosters.keys()) if (!routes.has(k)) s.rosters.delete(k);
+  },
+};

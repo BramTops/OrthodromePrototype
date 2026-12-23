@@ -1,0 +1,171 @@
+import { useState, type ReactNode } from 'react';
+import { legendGradient, LEGEND, type ColorMode } from '../globe/colors';
+import { money, num } from '../sim/types';
+import { B } from '../sim/balance';
+import type { Sim } from '../sim/sim';
+import type { Route } from '../sim/state';
+import { airportBars, Bar, BARS, routeBars, SpecBar, type Spec } from './Bar';
+import { useGame } from './ctx';
+import { SortTable, type Col } from './dialogs';
+import { AirportIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon } from './icons';
+
+export const ERA_NAMES = ['', 'Propeller era', 'Jet age'];
+export const SPEEDS = [0, 1, 5, 20, 60, 240]; // keys: Space pauses, 1-5 pick the non-zero speeds
+
+export type ListId = 'routes' | 'airports';
+export type MapView = 'world' | 'satellite';
+
+/** Bar along the bottom: lists (they pop out above the bar), management (dialogs), company figures, time. */
+export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: ListId | null; setList(l: ListId | null): void }) {
+  const { sim, dialog, setDialog } = useGame();
+  const list = dialog ? null : p.list; // a dialog hides the list, closing it brings the list back
+  const lists = {
+    routes: { icon: <RouteIcon />, title: 'Connections', count: sim.routes.length },
+    airports: { icon: <AirportIcon />, title: 'Airports', count: sim.unlocked.size },
+  };
+  const manage = [
+    { kind: 'expand', icon: <ExpandIcon />, title: 'Expand' },
+    { kind: 'research', icon: <ResearchIcon />, title: 'Research' },
+  ] as const;
+  const profit = sim.profitPerDay;
+  return (
+    <div className="bottombar">
+      {list && <ListPopout key={list} id={list} {...lists[list]} onClose={() => p.setList(null)} />}
+      <div className="strip">
+        <nav className="tools" aria-label="Lists">
+          {(Object.keys(lists) as ListId[]).map(id => (
+            <button key={id} title={lists[id].title} className={`tool ${id}` + (list === id ? ' on' : '')} aria-expanded={list === id} onClick={() => { setDialog(null); p.setList(list === id ? null : id); }}>
+              {lists[id].icon}<span className="name">{lists[id].title}</span><span className="dim">{lists[id].count}</span>
+            </button>
+          ))}
+        </nav>
+        <nav className="tools" aria-label="Management">
+          {manage.map(m => (
+            <button key={m.kind} title={m.title} className={`tool ${m.kind}` + (dialog?.kind === m.kind ? ' on' : '')} aria-expanded={dialog?.kind === m.kind} onClick={() => setDialog(dialog?.kind === m.kind ? null : { kind: m.kind })}>
+              {m.icon}<span className="name">{m.title}</span>
+            </button>
+          ))}
+        </nav>
+        <span className="gap" />
+        <Stat label="Travellers" value={`${num(sim.state.delivered.rate)}/d`} title={`Travellers reaching their destination per day · ${num(sim.state.delivered.total)} so far`} />
+        <Stat label="Connected airports" value={`${num(sim.connected)} of ${num(sim.unlocked.size)}`} title={`Your score: open airports in your largest connected network · best this run ${num(sim.best)} · personal best on this world ${num(personalBest(sim))} · world seed ${sim.seed}`} />
+        <div className="well stat rep"><small>Reputation</small>
+          <Bar v={sim.reputation} of={100} fmt={v => v.toFixed(0)} k="reputation" tone={sim.reputation < 25 ? 'bad' : sim.reputation < 45 ? 'warn' : 'ok'}
+            title={`Falls while a queue is over its limit for more than ${B.overflowGraceDays} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></div>
+        <Stat label="Profit" value={`${money(profit)}/d`} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day" />
+        <Stat label="Cash" value={money(sim.cash)} tone={sim.cash < 0 ? 'bad' : ''} />
+        <Stat label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
+        <div className="well speeds" title="Space: pause, 1-5: speed (1× = 1 game hour per 8 seconds)">
+          {SPEEDS.map(s => (
+            <button key={s} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const bestKey = (sim: Sim) => `orthodrome.best.${sim.seed}`;
+/** Highest number of connected airports ever reached on this world seed, on this computer. */
+export function personalBest(sim: Sim): number {
+  const old = Number(localStorage.getItem(bestKey(sim)) ?? 0);
+  if (sim.best > old) localStorage.setItem(bestKey(sim), String(sim.best));
+  return Math.max(old, sim.best);
+}
+
+/** Top centre: what the world is about to do. Airports that open soon, and the country the player has to pick. */
+export function Notices() {
+  const { sim, select, setDialog } = useGame();
+  if (!sim.mustExpand && !sim.upcoming.length) return null;
+  return (
+    <div className="notices" role="status">
+      {sim.mustExpand && (
+        <div className="notice must">
+          <span><b>Every airport in your countries is open.</b> Time stands still until you choose your next country, for free.</span>
+          <button className="btn small primary" onClick={() => setDialog({ kind: 'expand' })}>Choose a country</button>
+        </div>
+      )}
+      {sim.upcoming.map(u => (
+        <button key={u.i} className="notice" onClick={() => select({ kind: 'airport', i: u.i })}>
+          <AirportIcon /><b>{sim.airports[u.i].iata}</b> {sim.airports[u.i].city} opens {sim.dateText(u.day)} <span className="dim">in {Math.max(1, Math.ceil(u.day - sim.day))} d</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Layers button in the top left corner: opens the route colours and the map style. The legend stays visible next to it. */
+export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; started: boolean }) {
+  const [open, setOpen] = useState(false);
+  const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+  return (
+    <div className="mapmenu">
+      <button className={'mapmenu-btn' + (open ? ' on' : '')} aria-expanded={open} title="Map options" onClick={() => setOpen(!open)}>
+        <LayersIcon />
+      </button>
+      {p.started && <div className="legend map-legend" title="Route colours"><b>{cap(p.mode)}</b><span>{LEGEND[p.mode].labels[0]}</span><i style={{ background: legendGradient(p.mode) }} /><span>{LEGEND[p.mode].labels[1]}</span></div>}
+      {open && (
+        <div className="mapmenu-body">
+          {p.started && <><small>Route colours</small>
+            <div className="seg">{(['saturation', 'profit', 'demand'] as ColorMode[]).map(m => <button key={m} className={p.mode === m ? 'on' : ''} onClick={() => p.setMode(m)}>{cap(m)}</button>)}</div></>}
+          <small>Map style</small>
+          <div className="seg">{(['world', 'satellite'] as const).map(v => <button key={v} className={p.view === v ? 'on' : ''} onClick={() => p.setView(v)}>{v === 'world' ? '3D world' : 'Satellite'}</button>)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, tone = '', title }: { label: string; value: string; tone?: string; title?: string }) {
+  return <div className="well stat" title={title}><small>{label}</small><b className={tone}>{value}</b></div>;
+}
+
+const KIND = { routes: 'route', airports: 'airport' } as const;
+const lastBar: Record<ListId, string> = { routes: 'thr', airports: 'queue' }; // kept while a list is closed
+
+/** One list, above its dock. Shows one of its title-card bars, picked with the toggle in the header. */
+function ListPopout({ id, icon, title, count, onClose }: { id: ListId; icon: ReactNode; title: string; count: number; onClose(): void }) {
+  const [bar, setBar] = useState(lastBar[id]);
+  const Table = { routes: RoutesTable, airports: AirportsTable }[id];
+  return (
+    <div className="panel left pane">
+      <div className="panel-head">
+        <h3>{icon}{title} <span className="dim">{count}</span></h3>
+        <div className="seg mini" title="Bar shown in the list">
+          {BARS[KIND[id]].map(b => <button key={b.id} className={bar === b.id ? 'on' : ''} onClick={() => { lastBar[id] = b.id; setBar(b.id); }}>{b.label}</button>)}
+        </div>
+        <button className="icon" title="Close" onClick={onClose}>✕</button>
+      </div>
+      <Table bar={bar} />
+    </div>
+  );
+}
+
+/** The picked title-card bar as a sortable column (sorted by fill, so relative and absolute bars sort alike). */
+function barCol<T>(bar: string, spec: (r: T) => Spec[]): Col<T> {
+  const get = (r: T) => spec(r).find(s => s.id === bar)!;
+  const label = Object.values(BARS).flat().find(b => b.id === bar)?.label ?? bar;
+  return { key: 'bar', label, num: true, value: r => { const s = get(r); return s.of > 0 ? s.v / s.of : 0; }, render: r => <SpecBar s={get(r)} label={false} /> };
+}
+
+function RoutesTable({ bar }: { bar: string }) {
+  const { sim, sel, select } = useGame();
+  const ap = sim.airports;
+  return <SortTable<Route> rows={sim.routes} initial="bar" rowKey={r => r.id} empty="No connections yet. Drag from one airport to another on the map."
+    active={r => sel?.kind === 'route' && sel.id === r.id} onRow={r => select({ kind: 'route', id: r.id })} cols={[
+      { key: 'route', label: 'Connection', value: r => `${ap[r.a].iata}-${ap[r.b].iata}`, render: r => (
+        <div className="row-label">{ap[r.a].iata} <span className="dim">–</span> {ap[r.b].iata}
+          <small>{r.planes.length} plane{r.planes.length > 1 ? 's' : ''} · {num(r.dist)} km</small></div>) },
+      barCol(bar, r => routeBars(sim, r.id)),
+    ]} />;
+}
+
+function AirportsTable({ bar }: { bar: string }) {
+  const { sim, sel, select } = useGame();
+  const over = sim.overflowing(), opens = (i: number) => sim.upcoming.find(u => u.i === i)?.day;
+  return <SortTable<number> rows={[...sim.unlocked, ...sim.upcoming.map(u => u.i)]} initial="bar" rowKey={i => i} empty="No airports"
+    active={i => sel?.kind === 'airport' && sel.i === i} alert={i => over.get(i) === 'drain'} onRow={i => select({ kind: 'airport', i })} cols={[
+      { key: 'ap', label: 'Airport', value: i => sim.airports[i].iata, render: i => <div className="row-label" title={sim.airports[i].name}>{sim.airports[i].iata} <span className="dim">{sim.airports[i].city}</span>{opens(i) !== undefined && <small>opens {sim.dateText(opens(i)!)}</small>}</div> },
+      barCol(bar, i => airportBars(sim, i, over.get(i))),
+    ]} />;
+}

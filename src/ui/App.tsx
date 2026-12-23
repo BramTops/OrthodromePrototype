@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Globe, type Selection } from '../globe/Globe';
+import type { ColorMode } from '../globe/colors';
+import { loadWorld, type WorldAssets } from '../globe/world/ground';
+import { Sim } from '../sim/sim';
+import { pickAirports } from '../sim/subset';
+import { money, num, type WorldData } from '../sim/types';
+import { DetailPanel } from './cards';
+import { SimCtx, type Ctx, type Dialog } from './ctx';
+import { ConnectionDialog, costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
+import { sample, SAMPLE_MS } from './metrics';
+import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type ListId, type MapView } from './panels';
+
+/** Pacing: at 1x one game hour passes per 8 real seconds (a ~150 km Sparrow round trip takes ~30 s). The sim advances in
+ *  fixed steps of 1/8 game hour (1 real second at 1x), fine enough for queues to drain visibly during boarding. */
+const GAME_HOURS_PER_SEC = 1 / 8;
+const STEP_HOURS = 1 / 8;
+const MAX_TICKS_PER_FRAME = 64; // catch-up cap so a slow frame cannot snowball; 240x needs 240 ticks/s, a 0.25 s frame at 240x needs 60
+const UI_REFRESH_MS = 200; // React panels re-render at most this often from sim ticks (player actions refresh at once)
+
+const VIEW_KEY = 'orthodrome.mapView';
+
+export function App() {
+  const [sim, setSim] = useState<Sim | null>(null);
+  useEffect(() => {
+    Promise.all(['airports', 'countries'].map(f => fetch(`/data/${f}.json`).then(r => r.json())))
+      .then(([airports, countries]) => {
+        const q = new URLSearchParams(location.search);
+        const seed = Number(q.get('seed') ?? Date.now() % 1e9); // ?seed=123 replays a world
+        const s = new Sim({ airports, countries } as WorldData, { seed, airports: pickAirports(airports, seed) });
+        // Dev shortcut: ?demo=DE skips the start screen with 3 airports and 2 routes
+        const demo = q.get('demo');
+        if (demo && s.startCountries().includes(demo)) {
+          const ids = s.startAirports(demo);
+          s.startGame(demo, ids);
+          for (const b of [ids[1], ids[2]]) s.openRoute(ids[0], b);
+          s.flush();
+        }
+        (window as unknown as { sim: Sim }).sim = s; // console debugging: sim.state, sim.scheduler.report(), sim.scheduler.logs('routing')
+        setSim(s);
+      });
+  }, []);
+  if (!sim) return <div className="loading">Loading world…</div>;
+  return <Game sim={sim} />;
+}
+
+/** Popup while dragging a new connection: price for the distance so far, or for the airport the drag snapped to. */
+function quote(sim: Sim, from: number, to: number | null, km: number): { html: string; ok: boolean } {
+  const c = to === null ? sim.connectionCost(km, sim.airports[from].runway) : sim.routeCheck(from, to);
+  const why = c.reason || (sim.cash < ('cost' in c ? c.cost : c.total) ? 'Not enough cash' : '');
+  const name = (i: number) => sim.airports[i].iata;
+  const demand = to === null ? 0 : sim.potential(from, to), gain = to === null ? 0 : sim.previewConnect(from, to);
+  const opens = sim.upcoming.find(u => u.i === to)?.day;
+  return {
+    ok: !why,
+    html: `<b>${name(from)} – ${to === null ? '…' : `${name(to)} ${sim.airports[to].city}`}</b> <span>${num(km)} km</span>`
+      + (c.plane ? `<br><strong>${money('cost' in c ? c.cost : c.total)}</strong><span>of ${money(sim.cash)} cash</span><br><span>${costParts(c)}</span>` : '')
+      + (demand ? `<br><span>Demand ${num(demand)}/day</span>` : '')
+      + (gain ? `<br><span>+${gain} connected airport${gain > 1 ? 's' : ''}</span>` : '')
+      + (opens !== undefined ? `<br><span>Starts when it opens, ${sim.dateText(opens)}</span>` : '')
+      + (why ? `<em>${why}</em>` : ''),
+  };
+}
+
+function GameOver({ sim }: { sim: Sim }) {
+  return (
+    <div className="gameover" role="alertdialog" aria-label="Game over">
+      <div className="glass">
+        <h1>Game over</h1>
+        <p>Your airports overflowed for too long and your reputation hit 0.</p>
+        <p className="dim">You connected {num(sim.best)} airports in {num(sim.day)} days. Your best on this world: {num(personalBest(sim))}.</p>
+        <button autoFocus className="btn primary big" onClick={() => location.reload()}>New game</button>
+      </div>
+    </div>
+  );
+}
+
+function Game({ sim }: { sim: Sim }) {
+  const globeEl = useRef<HTMLDivElement>(null);
+  const perf = useRef<HTMLOutputElement>(null);
+  const globe = useRef<Globe | null>(null);
+  const [version, setVersion] = useState(0);
+  const [sel, setSel] = useState<Selection>(null);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [list, setList] = useState<ListId | null>(null);
+  const [mode, setMode] = useState<ColorMode>('saturation');
+  const [speed, setSpeed] = useState(1);
+  const [toast, setToast] = useState<string | null>(null);
+  const [view, setView] = useState<MapView>(() => (localStorage.getItem(VIEW_KEY) === 'satellite' ? 'satellite' : 'world'));
+  const [assets, setAssets] = useState<WorldAssets | null>(null); // 3D world data, loaded once when first needed
+  const viewpoint = useRef<Globe['viewpoint'] | null>(null);
+  const ready = view === 'satellite' || !!assets;
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+  const connect = useRef<(a: number, b: number) => void>(() => {});
+
+  const select = useCallback((s: Selection) => setSel(s), []);
+  const changeView = useCallback((v: MapView) => { localStorage.setItem(VIEW_KEY, v); setView(v); }, []);
+  useEffect(() => {
+    if (ready) return;
+    loadWorld().then(setAssets, () => { setView('satellite'); setToast('3D world data not found, showing satellite images'); });
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const g = new Globe(globeEl.current!, sim.airports, [...sim.countries.values()], {
+      onAirport: i => select({ kind: 'airport', i }),
+      onRoute: id => select({ kind: 'route', id }),
+      onCountry: cc => { if (sim.started || sim.startCountries().includes(cc)) select({ kind: 'country', cc }); },
+      onEmpty: () => select(null),
+      onConnect: (a, b) => connect.current(a, b),
+      quote: (from, to, km) => quote(sim, from, to, km),
+    }, view === 'world' ? assets : null, viewpoint.current);
+    globe.current = g;
+    const meter = perf.current!;
+    let since = 0, frames = 0, stalls = 0, worst = 0, simMs = 0;
+    const reset = (now: number) => {
+      since = now;
+      frames = stalls = worst = simMs = 0;
+      g.profile = meter.hidden ? null : { draws: 0, renderMs: 0 };
+    };
+    const toggle = (e: KeyboardEvent) => {
+      if (e.code !== 'F3' || e.ctrlKey || e.altKey || e.metaKey) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      meter.hidden = !meter.hidden;
+      meter.textContent = 'Measuring…';
+      reset(performance.now());
+    };
+    if (!meter.hidden) reset(performance.now()); // still open after switching the map style
+    window.addEventListener('keydown', toggle);
+    // Game clock: whole game hours are simulated, the leftover fraction only animates planes
+    let last = performance.now(), acc = 0, seen = -1, raf = 0, lastUi = 0, lastSample = 0;
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const start = g.profile ? performance.now() : 0;
+      const gap = now - last;
+      const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
+      last = now;
+      if (sim.started && !sim.over && speedRef.current > 0) {
+        acc += dt * speedRef.current * GAME_HOURS_PER_SEC / STEP_HOURS; // in steps
+        for (let n = 0; acc >= 1 && n < MAX_TICKS_PER_FRAME; n++) { sim.tick(STEP_HOURS / 24); acc -= 1; }
+        acc = Math.min(acc, 1); // drop time beyond the catch-up cap instead of queueing it
+      }
+      g.setClock(sim.day + acc * STEP_HOURS / 24);
+      if (sim.started && now - lastSample >= SAMPLE_MS) { lastSample = now; sample(sim, now); }
+      if (g.profile) {
+        simMs += performance.now() - start;
+        frames++;
+        if (gap > 50) stalls++;
+        worst = Math.max(worst, gap);
+        const seconds = (now - since) / 1000;
+        if (seconds >= 1) {
+          const { draws, renderMs } = g.profile;
+          meter.textContent = [
+            `Browser ${Math.round(frames / seconds)} fps · Globe ${Math.round(draws / seconds)} fps`,
+            `Stalls >50 ms: ${stalls} · Max gap ${Math.round(worst)} ms`,
+            `CPU render ${(renderMs / (draws || 1)).toFixed(2)} ms/draw · Sim ${(simMs / seconds).toFixed(1)} ms/s`,
+          ].join('\n');
+          reset(now);
+        }
+      }
+      if (sim.version !== seen && now - lastUi >= UI_REFRESH_MS) { seen = sim.version; lastUi = now; setVersion(sim.version); }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => { window.removeEventListener('keydown', toggle); cancelAnimationFrame(raf); viewpoint.current = g.viewpoint; g.dispose(); globe.current = null; };
+    // `assets` arrives together with `ready` and must not rebuild the satellite globe
+  }, [sim, select, view, ready]);
+
+  useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, view, ready]);
+  // Camera follows the selection (nothing selected = all unlocked airports). Runs after commit so the open detail panel is measurable.
+  useEffect(() => { globe.current?.frameSelection(sel); }, [sel, sim.started, ready]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      if (e.code === 'Space') { e.preventDefault(); setSpeed(s => (s ? 0 : 1)); }
+      else if (e.key >= '1' && e.key <= '5') setSpeed(SPEEDS[Number(e.key)]);
+      else if (e.key === 'Escape') { if (dialog) setDialog(null); else if (sel) setSel(null); else setList(null); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [dialog, sel]);
+
+  const act = useCallback((fn: () => unknown) => {
+    const r = fn();
+    sim.flush();
+    if (typeof r === 'string') setToast(r);
+    setVersion(v => v + 1);
+  }, []);
+
+  connect.current = (a, b) => act(() => {
+    const id = sim.openRoute(a, b);
+    if (typeof id === 'string') return id;
+    select({ kind: 'route', id });
+  });
+
+  const ctx: Ctx = { sim, sel, select, act, dialog, setDialog };
+  return (
+    <SimCtx.Provider value={ctx}>
+      <div className="globe" ref={globeEl} />
+      <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} started={sim.started} />
+      <output hidden ref={perf} className="perf" aria-live="off" />
+      {sim.started ? (
+        <div className="hud">
+          <div className="stage">
+            <Notices />
+            <DetailPanel />
+            {dialog?.kind === 'connection' && <ConnectionDialog from={dialog.from} />}
+            {dialog?.kind === 'research' && <ResearchDialog />}
+            {dialog?.kind === 'expand' && <ExpandDialog />}
+          </div>
+          <BottomBar speed={speed} setSpeed={setSpeed} list={list} setList={setList} />
+        </div>
+      ) : (
+        <StartScreen onPreview={cc => select({ kind: 'country', cc })}
+          onStart={(cc, ids) => { act(() => sim.startGame(cc, ids)); setSel(null); }} />
+      )}
+      {sim.over && <GameOver sim={sim} />}
+      {toast && <div className="toast">{toast}</div>}
+    </SimCtx.Provider>
+  );
+}

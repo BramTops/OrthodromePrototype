@@ -1,0 +1,338 @@
+// Sim facade: static world, queries and player commands. The simulation itself runs as scheduled systems
+// (systems/) over one plain-data state (state.ts); see gameplan.md §7 "Simulation architecture".
+// No rendering or DOM code here. tick(dtDays) advances a fraction of a day; rates are per day.
+import { B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance';
+import * as R from './rules';
+import { Scheduler } from './scheduler';
+import { createState, type Env, type Plane, type PlaneStats, type Queue, type Route, type SimState, type World } from './state';
+import { SYSTEMS } from './systems';
+import { distanceKm, type WorldData } from './types';
+
+/** A plane as sold for a certain distance. */
+export interface Offer { type: AircraftType; upgrades: UpgradeId[]; price: number }
+export type CountryStatus = 'owned' | 'available' | 'locked';
+type Result = string | null; // null = ok, otherwise reason
+
+export class Sim {
+  readonly world: World;
+  readonly state: SimState;
+  readonly scheduler = new Scheduler<Env>(SYSTEMS);
+  private readonly env: Env;
+  version = 0; // bumps on every change so the UI can re-render
+
+  private availCache: { key: string; set: Set<string> } | null = null;
+
+  /** `airports`: IATA codes that exist in this run (default all). */
+  constructor(data: WorldData, opts: { seed?: number; airports?: string[] } = {}) {
+    const keep = opts.airports && new Set(opts.airports);
+    const airports = data.airports.filter(a => !keep || keep.has(a.iata)).map((a, i) => ({ ...a, i }));
+    this.world = { airports, countries: new Map(), airportsByCountry: new Map(), dist: new Float32Array(airports.length ** 2) };
+    for (const c of data.countries) this.world.countries.set(c.cc, c);
+    for (const a of airports) {
+      if (!this.world.airportsByCountry.has(a.cc)) this.world.airportsByCountry.set(a.cc, []);
+      this.world.airportsByCountry.get(a.cc)!.push(a);
+    }
+    for (const list of this.world.airportsByCountry.values()) list.sort((x, y) => y.pop - x.pop);
+    const n = airports.length;
+    for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) this.world.dist[i * n + j] = this.world.dist[j * n + i] = distanceKm(airports[i], airports[j]);
+    this.state = createState(B.startCash, B.repStart, (opts.seed ?? 1) >>> 0);
+    this.env = { world: this.world, state: this.state };
+  }
+
+  // ---------- state access (UI and scripts read these; the state object itself is the source of truth) ----------
+
+  get airports() { return this.world.airports; }
+  get countries() { return this.world.countries; }
+  get airportsByCountry() { return this.world.airportsByCountry; }
+  get started() { return this.state.started; }
+  get over() { return this.state.over; }
+  get day() { return this.state.day; }
+  get cash() { return this.state.cash; }
+  set cash(v: number) { this.state.cash = v; } // debug/scripts
+  get reputation() { return this.state.reputation; }
+  set reputation(v: number) { this.state.reputation = v; this.changed('market'); } // debug/scripts
+  get era() { return this.state.era; }
+  set era(v: number) { this.state.era = v; this.changed('market'); } // debug/scripts
+  get researched() { return this.state.researched; }
+  get ownedCountries() { return this.state.ownedCountries; }
+  /** Open airports. */
+  get unlocked() { return this.state.unlocked; }
+  get capLevel() { return this.state.capLevel; }
+  get routes() { return this.state.routes; }
+  get planes() { return this.state.planes; }
+  get routeStats() { return this.state.routeStats; }
+  get daily() { return this.state.daily; }
+  get seed() { return this.state.seed; }
+  /** Announced airports with their fixed opening day. */
+  get upcoming() { return this.state.upcoming; }
+  /** Time stands still until the player picks a country, for free. */
+  get mustExpand() { return this.state.mustExpand; }
+  /** Score: airports in the largest connected group, and its highest value this run. */
+  get connected() { return this.state.connected; }
+  get best() { return this.state.best; }
+
+  // ---------- static helpers ----------
+
+  static fare = R.fare;
+  static roundTrips = R.roundTrips;
+  static type = R.aircraftType;
+
+  // ---------- queries ----------
+
+  get date(): Date { return new Date(Date.UTC(1950, 0, 1) + this.state.day * 86_400_000); }
+  /** A game day as a date, e.g. "12 Jan". */
+  dateText(day: number): string { return new Date(Date.UTC(1950, 0, 1) + day * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+  /** Passengers/day between two airports, both directions, once the demand of both has built up. */
+  potential(a: number, b: number): number {
+    const one = (from: number, to: number) => {
+      const w = R.pickWeight(this.world, this.state, from, to), d = this.state.spawn.get(from);
+      let all = d?.cum.at(-1) ?? 0;
+      if (!d) for (const o of this.unlocked) all += R.pickWeight(this.world, this.state, from, o);
+      const now = d && this.unlocked.has(to) ? w * R.ramp(this.state, to) : 0; // its part of `all`
+      return R.spawnRate(this.world, this.state, from) * w / (all - now + w);
+    };
+    return one(a, b) + one(b, a);
+  }
+
+  unlockedTypes(): AircraftType[] { return R.unlockedTypes(this.state); }
+  planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneStats { return R.planeStats(p); }
+  /** Best range among unlocked types, counting researched range upgrades. */
+  reach(): number {
+    const tanks = this.researched.has('tanks') ? UPGRADE_EFFECT.tanks.range! : 1;
+    return Math.max(...this.unlockedTypes().map(t => t.range)) * tanks;
+  }
+  airportCapacity(i: number): number { return R.airportCapacity(this.world, this.state, i); }
+  /** Soft cap of each queue at airport i. */
+  queueSoft(i: number): number { return R.queueSoft(this.world, this.state, i); }
+  queueLevel(q: Queue) { return R.queueLevel(q, this.queueSoft(q.at)); }
+  /** Outgoing connections of airport i: the queue at i towards `to`, and how many people a day join it. */
+  outgoing(i: number) {
+    return this.routes.filter(r => r.a === i || r.b === i).map(r => {
+      const dir = r.a === i ? 0 : 1, q = this.state.queues.get(r.id * 2 + dir);
+      return { route: r.id, to: dir ? r.a : r.b, queue: q?.pax.length ?? 0, level: q ? this.queueLevel(q) : 'ok' as const, demand: q?.joined ?? 0 };
+    });
+  }
+  /** People at airport i whose destination cannot be reached, by destination (most first). */
+  stranded(i: number) {
+    const q = this.state.unrouted.get(i), by = new Map<number, number>();
+    for (const p of q?.pax ?? []) by.set(p.dest, (by.get(p.dest) ?? 0) + 1);
+    return { n: q?.pax.length ?? 0, level: q ? this.queueLevel(q) : 'ok' as const, to: [...by].map(([dest, n]) => ({ dest, n })).sort((x, y) => y.n - x.n) };
+  }
+  /** Airports with a queue above its soft cap; 'drain' = for so long that it costs reputation. */
+  overflowing(): Map<number, 'over' | 'drain'> {
+    const map = new Map<number, 'over' | 'drain'>();
+    for (const q of R.allQueues(this.state)) {
+      const l = this.queueLevel(q);
+      if (l === 'drain' || (l === 'over' && !map.has(q.at))) map.set(q.at, l);
+    }
+    return map;
+  }
+  /** Change of the score when a and b get connected (an announced airport counts as open). */
+  previewConnect(a: number, b: number): number {
+    const { of, size } = this.state.groups, ga = of.get(a), gb = of.get(b);
+    if (ga !== undefined && ga === gb) return 0;
+    return Math.max(this.connected, (size.get(ga!) ?? 1) + (size.get(gb!) ?? 1)) - this.connected;
+  }
+  /** Change of the score when a connection closes. */
+  previewClose(id: number): number {
+    return R.mainSize(R.groups(this.unlocked, this.routes.filter(r => r.id !== id && R.operates(this.state, r))).size) - this.connected;
+  }
+  /** Measured travellers/day and profit/day of a route (from actual departures). */
+  routeResult(id: number) {
+    const m = this.state.routeOps.get(id), cost = this.state.routeCap.get(id)?.cost ?? 0;
+    return { pax: m?.pax ?? 0, revenue: m?.revenue ?? 0, cost, profit: (m?.revenue ?? 0) - cost };
+  }
+  /** Load of the last departure (0..1) and measured profit/day of one plane. */
+  planeResult(id: number) {
+    const p = this.planes.find(x => x.id === id), op = this.state.planeOps.get(id);
+    const r = p && this.routes.find(x => x.id === p.route);
+    if (!p || !r || !op) return { load: 0, revenue: 0, cost: 0, profit: 0 };
+    const s = R.planeStats(p), cost = R.roundTrips(s.speed, r.dist) * 2 * r.dist * s.costPerKm;
+    return { load: op.load, revenue: op.revenue, cost, profit: op.revenue - cost };
+  }
+  /** Measured profit per day (ticket income from departures minus operating cost). */
+  get profitPerDay() { return this.state.measured.revenue - this.state.daily.cost; }
+  /** 0 when the player has to expand. */
+  countryPrice(cc: string): number {
+    return this.mustExpand ? 0 : Math.max(B.countryPriceMin, Math.round(B.countryPriceK * Math.sqrt(this.countries.get(cc)?.pop ?? 0.1) / 1000) * 1000);
+  }
+  routeCost(km: number): number { return Math.round((B.routeBase + B.routePerKm * km) / 1000) * 1000; }
+
+  /** 'available' = one of its airports can be served by an unlocked aircraft from an open airport. */
+  countryStatus(cc: string): CountryStatus {
+    if (this.ownedCountries.has(cc)) return 'owned';
+    const key = `${this.unlocked.size}|${this.researched.size}|${this.ownedCountries.size}`; // these only ever grow
+    if (this.availCache?.key !== key) this.availCache = { key, set: R.eligibleCountries(this.world, this.state) };
+    return this.availCache.set.has(cc) ? 'available' : 'locked';
+  }
+
+  /** Countries that can start: 3 airports the first aircraft can link, and another country in its reach. */
+  startCountries(): string[] {
+    const types = [Sim.type('sparrow')];
+    return [...this.airportsByCountry.keys()].filter(cc => {
+      const start = this.startAirports(cc);
+      return start.length === B.startAirports && this.airports.some(b => b.cc !== cc && start.some(a => R.canServe(this.world, types, false, a, b.i)));
+    });
+  }
+
+  /** The airports a start in `cc` gives: its largest one, then the next largest the first aircraft can reach from those. */
+  startAirports(cc: string): number[] {
+    const list = this.airportsByCountry.get(cc) ?? [], types = [Sim.type('sparrow')], out: number[] = [];
+    while (out.length < B.startAirports) {
+      const next = list.find(a => !out.includes(a.i) && (!out.length || out.some(o => R.canServe(this.world, types, false, o, a.i))));
+      if (!next) break;
+      out.push(next.i);
+    }
+    return out;
+  }
+
+  private runway(a: number, b: number) { return Math.min(this.airports[a].runway, this.airports[b].runway); }
+  /** What a new plane for this distance costs: it comes with the extra tanks when it needs them and they are researched
+   *  (planes belong to a connection, so they cannot be upgraded before they are put on it). A string says why not. */
+  offer(t: AircraftType, km: number, runway: number): Offer | string {
+    const tanks: UpgradeId[] = t.range < km && this.researched.has('tanks') ? ['tanks'] : [];
+    if (this.planeStats({ type: t.id, upgrades: tanks }).range < km) return 'Out of range';
+    if (t.runway > runway) return 'Runway too short';
+    return { type: t, upgrades: tanks, price: t.price * (1 + tanks.length * B.upgradeApplyFactor) };
+  }
+  /** Cost of a new connection with its first plane: the cheapest unlocked one that can fly it. */
+  connectionCost(km: number, runway = Infinity) {
+    const offers = this.unlockedTypes().map(t => this.offer(t, km, runway));
+    const plane = offers.filter(o => typeof o !== 'string').sort((x, y) => x.price - y.price)[0] ?? null;
+    const route = this.routeCost(km);
+    return { route, plane, total: route + (plane?.price ?? 0), reason: plane ? '' : offers.includes('Runway too short') ? 'Runway too short' : 'Out of range' };
+  }
+  /** Whether airport i can get connections: open, or announced (they start operating when it opens). */
+  connectable(i: number): boolean { return this.unlocked.has(i) || this.upcoming.some(u => u.i === i); }
+  /** Everything opening a->b takes. */
+  routeCheck(a: number, b: number) {
+    const dist = R.distance(this.world, a, b), c = this.connectionCost(dist, this.runway(a, b));
+    const cost = c.total;
+    let reason = c.reason;
+    if (a === b) reason = 'Same airport';
+    else if (this.routes.some(r => R.pairKey(r.a, r.b) === R.pairKey(a, b))) reason = 'Connection exists';
+    else if (!this.connectable(a) || !this.connectable(b)) reason = 'Airport not open yet';
+    else if (!reason && this.cash < cost) reason = 'Not enough cash';
+    return { ok: !reason, reason, dist, cost, route: c.route, plane: c.plane };
+  }
+  canBuyFor(typeId: string, routeId: number): Result {
+    const r = this.routes.find(x => x.id === routeId);
+    if (!r) return 'Not found';
+    const o = this.offer(Sim.type(typeId), r.dist, this.runway(r.a, r.b));
+    return typeof o === 'string' ? o : this.cash < o.price ? 'Not enough cash' : null;
+  }
+  researchCheck(id: string): Result {
+    const r = RESEARCH.find(x => x.id === id);
+    if (!r) return 'Not found';
+    if (this.researched.has(id)) return 'Done';
+    if (r.requires.some(q => !this.researched.has(q))) return 'Needs ' + r.requires.map(q => RESEARCH.find(x => x.id === q)!.name).join(', ');
+    const ups = RESEARCH.filter(x => x.upgrade && this.researched.has(x.id)).length;
+    if (r.requiresUpgrades && ups < r.requiresUpgrades) return `Needs ${r.requiresUpgrades} upgrades`;
+    if (this.cash < r.cost) return 'Not enough cash';
+    return null;
+  }
+
+  // ---------- commands (the only writers of player-owned state; signals tell systems what to redo) ----------
+
+  private spend(cost: number): Result {
+    if (this.state.cash < cost) return 'Not enough cash';
+    this.state.cash -= cost;
+    return null;
+  }
+  private changed(...signals: string[]) { for (const s of signals) this.scheduler.signal(s); this.version++; }
+  /** Run signalled systems now without advancing time (dt 0: nothing periodic, no cash, no easing), e.g. after a
+   *  command while paused. Kept out of changed() so nested/batched commands recompute only once. */
+  flush() { if (this.state.started) this.scheduler.step(this.env, this.state.day, 0); }
+
+  startGame(cc: string, airportIds: number[]): Result {
+    if (airportIds.length !== B.startAirports || airportIds.some(i => this.airports[i]?.cc !== cc)) return `Pick ${B.startAirports} airports in one country`;
+    const s = this.state;
+    s.ownedCountries.add(cc);
+    for (const i of airportIds) { s.unlocked.add(i); s.capLevel.set(i, 1); s.opened.set(i, -Infinity); }
+    s.started = true;
+    this.changed('fleet', 'openings');
+    return null;
+  }
+  unlockCountry(cc: string): Result {
+    if (this.countryStatus(cc) !== 'available') return 'Not in reach';
+    const e = this.spend(this.countryPrice(cc)); if (e) return e;
+    this.state.ownedCountries.add(cc); this.state.mustExpand = false; this.changed('countries'); return null;
+  }
+  upgradeAirport(i: number): Result {
+    const lvl = this.capLevel.get(i) ?? 1;
+    if (!this.unlocked.has(i) || lvl >= 3) return 'Not possible';
+    const e = this.spend(B.capUpgrade[lvl - 1]); if (e) return e;
+    this.state.capLevel.set(i, lvl + 1); this.changed(); return null;
+  }
+  /** Opens a connection with its first plane. */
+  openRoute(a: number, b: number): number | string {
+    const c = this.routeCheck(a, b);
+    if (!c.ok) return c.reason;
+    this.state.cash -= c.route;
+    const r: Route = { id: this.state.nextId++, a, b, dist: c.dist, planes: [] };
+    this.state.routes.push(r);
+    this.addPlane(c.plane!, r);
+    return r.id;
+  }
+  sellValue(p: Plane): number { return Sim.type(p.type).price * B.sellFactor; }
+  /** Closes the connection and sells its planes. */
+  closeRoute(id: number): Result {
+    if (!this.routes.some(x => x.id === id)) return 'Not found';
+    for (const p of this.planes) if (p.route === id) this.state.cash += this.sellValue(p);
+    this.state.planes = this.planes.filter(p => p.route !== id);
+    this.state.routes = this.routes.filter(x => x.id !== id); this.changed('fleet'); return null;
+  }
+  private addPlane(o: Offer, r: Route) {
+    this.state.cash -= o.price;
+    const p: Plane = { id: this.state.nextId++, type: o.type.id, upgrades: o.upgrades, route: r.id };
+    this.state.planes.push(p); r.planes.push(p.id);
+    this.changed('fleet');
+  }
+  buyPlane(typeId: string, routeId: number): Result {
+    if (!this.unlockedTypes().some(t => t.id === typeId)) return 'Not researched';
+    const why = this.canBuyFor(typeId, routeId); if (why) return why;
+    const r = this.routes.find(x => x.id === routeId)!;
+    this.addPlane(this.offer(Sim.type(typeId), r.dist, this.runway(r.a, r.b)) as Offer, r);
+    return null;
+  }
+  /** Selling the last plane of a connection closes it. */
+  sellPlane(planeId: number): Result {
+    const p = this.planes.find(x => x.id === planeId); if (!p) return 'Not found';
+    const r = this.routes.find(x => x.id === p.route)!;
+    if (r.planes.length === 1) return this.closeRoute(r.id);
+    r.planes = r.planes.filter(x => x !== planeId);
+    this.state.planes = this.planes.filter(x => x.id !== planeId);
+    this.state.cash += this.sellValue(p); this.changed('fleet'); return null;
+  }
+  research(id: string): Result {
+    const c = this.researchCheck(id); if (c) return c;
+    const r = RESEARCH.find(x => x.id === id)!;
+    this.state.cash -= r.cost; this.state.researched.add(id);
+    if (r.era) this.state.era = Math.max(this.state.era, r.era);
+    this.changed('market'); return null;
+  }
+  upgradeCost(p: Plane): number { return Sim.type(p.type).price * B.upgradeApplyFactor; }
+  applyUpgrade(planeId: number, u: UpgradeId): Result {
+    const p = this.planes.find(x => x.id === planeId); if (!p) return 'Not found';
+    if (!this.researched.has(u)) return 'Not researched';
+    if (p.upgrades.includes(u)) return 'Already applied';
+    const e = this.spend(this.upgradeCost(p)); if (e) return e;
+    p.upgrades.push(u); this.changed('fleet'); return null;
+  }
+  /** Applies to as many planes as cash allows; returns how many were upgraded. */
+  applyUpgradeFleet(u: UpgradeId): number {
+    let n = 0;
+    for (const p of this.planes) if (!this.applyUpgrade(p.id, u)) n++;
+    return n;
+  }
+
+  // ---------- simulation ----------
+
+  /** Advance dtDays (default 1 day); nothing happens once the run is over or while a country has to be picked. Systems run when due (see systems/). Per-day rates do not depend on dtDays. */
+  tick(dtDays = 1) {
+    if (!this.state.started || this.state.over || this.state.mustExpand) return;
+    this.state.day += dtDays;
+    this.scheduler.step(this.env, this.state.day, dtDays);
+    this.version++;
+  }
+}

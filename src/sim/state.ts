@@ -1,0 +1,103 @@
+// Sim data. World = static after load; SimState = everything that changes. Both plain data (Maps/Sets are fine:
+// structuredClone and postMessage copy them), so the state can be copied, saved, inspected or sent to a worker.
+import type { UpgradeId } from './balance';
+import type { Airport, Country } from './types';
+
+export interface Route { id: number; a: number; b: number; dist: number; planes: number[] }
+export interface Plane { id: number; type: string; upgrades: UpgradeId[]; route: number }
+export interface PlaneStats { seats: number; speed: number; range: number; costPerKm: number; runway: number }
+export interface RouteCap { capacity: number; roundTrips: number; speed: number; cost: number } // seats per direction/day; cost/day
+/** Published per-route view: RouteCap plus measured passengers/day (both directions) that joined its queues and boarded, and income/day. */
+export interface RouteStats extends RouteCap { desired: number; carried: number; revenue: number }
+/** One direction of an operating connection. `h` = boarding and flying, `freq` = departures/day, `seats` = seats/day. */
+export interface Edge { from: number; to: number; route: number; key: number; km: number; h: number; freq: number; seats: number }
+/** One passenger. `fare` = part of the direct origin-destination fare still to be paid. */
+export interface Passenger { dest: number; fare: number; queuedAt: number; hops: number }
+/** People waiting at airport `at`, longest first. `joined` = arrivals per day (measured), `over` = overflow clock in days. */
+export interface Queue { at: number; pax: Passenger[]; joined: number; over: number }
+/** A plane on a route: boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg. */
+export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'board' | 'fly'; left: number; dur: number; pax: Passenger[]; revenue: number; load: number }
+/** Measured from actual boardings, per day (exponential average over B.rateDays). */
+export interface Measured { pax: number; revenue: number }
+/** Travel tables between the n open airports; arrays are indexed [target * n + node], both positions in `nodes`. */
+export interface Routing {
+  nodes: number[]; index: Map<number, number>;
+  out: Edge[][]; // per node
+  target: Int32Array; // [destination * n + node]: where to head for: the destination, or the reachable airport closest to it (the node itself = wait here)
+  base: Float32Array; // hours to the target on schedule, without queues; every hop must lower it, so nobody travels in circles
+  eta: Float32Array; // expected hours to the target, with queues
+  km: Float32Array; // length of the path behind `eta`
+  order: Int32Array; // per target: its reachable nodes by rising `base`, then -1
+}
+/** Per open airport: passengers/day it generates now, and its destinations with cumulative pick weights. */
+export interface Spawn { rate: number; dest: number[]; cum: number[] }
+
+export interface World {
+  airports: Airport[];
+  countries: Map<string, Country>;
+  airportsByCountry: Map<string, Airport[]>;
+  dist: Float32Array; // km, [a * airports.length + b]
+}
+
+export interface SimState {
+  seed: number; // the run's seed (all randomness derives from it)
+  rng: number; // PRNG state, advanced by rules.random
+  // Player-owned: changed only by commands (Sim methods), between ticks
+  started: boolean;
+  day: number;
+  cash: number; // also written by the ledger system
+  era: number;
+  researched: Set<string>;
+  ownedCountries: Set<string>;
+  unlocked: Set<number>; // open airports; also written by worldGrowth
+  capLevel: Map<number, number>;
+  routes: Route[];
+  planes: Plane[];
+  nextId: number;
+  // System-owned sections (owner in brackets)
+  opened: Map<number, number>; // [worldGrowth] airport -> day it opened (start airports: long ago)
+  upcoming: { i: number; day: number }[]; // [worldGrowth] announced airports and their fixed opening day
+  growth: number; // [worldGrowth] progress towards the next preview, 0..1
+  mustExpand: boolean; // [worldGrowth] no airports left to open: time stands still until a country is picked (free)
+  routeCap: Map<number, RouteCap>; // [capacity]
+  edges: Edge[]; // [capacity] operating connections, both directions
+  groups: { of: Map<number, number>; size: Map<number, number> }; // [capacity] connected groups of open airports
+  connected: number; // [capacity] score: airports in the largest group
+  best: number; // [capacity] highest score so far
+  routing: Routing; // [routing]
+  spawn: Map<number, Spawn>; // [demand]
+  spawnLeft: Map<number, number>; // [spawn] airport -> expected passengers until the next one appears
+  queues: Map<number, Queue>; // [reroute, spawn, ops] route id * 2 + dir -> queue at that leg's origin; `over` by reputation
+  unrouted: Map<number, Queue>; // [reroute, spawn, ops] airport -> people whose destination cannot be reached from here
+  spawned: number; // [spawn] passengers so far
+  delivered: { total: number; rate: number }; // [ops] passengers that reached their destination, and per day (measured)
+  routeStats: Map<number, RouteStats>; // [economy] published per-route view
+  daily: { revenue: number; cost: number }; // [economy] rates per day; revenue is measured
+  planeOps: Map<number, PlaneOp>; // [ops] plane id -> where it is
+  routeOps: Map<number, Measured>; // [ops]
+  measured: Measured; // [ops] all routes
+  earned: number; // [ops] ticket income of the last tick; the ledger books it
+  rosters: Map<number, string>; // [ops] route id -> its plane ids as last spaced out
+  reputation: number; // [reputation]
+  repRate: number; // [reputation] points/day now
+  over: boolean; // [reputation] reputation reached 0: the run is lost
+}
+
+export function createState(startCash: number, repStart: number, seed: number): SimState {
+  return {
+    seed, rng: seed,
+    started: false, day: 0, cash: startCash, era: 1,
+    researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(),
+    routes: [], planes: [], nextId: 1,
+    opened: new Map(), upcoming: [], growth: 0, mustExpand: false,
+    routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,
+    routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
+    spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, delivered: { total: 0, rate: 0 },
+    routeStats: new Map(), daily: { revenue: 0, cost: 0 },
+    planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0 }, earned: 0, rosters: new Map(),
+    reputation: repStart, repRate: 0, over: false,
+  };
+}
+
+/** What every system receives: the static world and the shared state. */
+export interface Env { world: World; state: SimState }

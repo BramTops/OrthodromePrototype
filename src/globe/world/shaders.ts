@@ -1,0 +1,321 @@
+// All colours of the 3D world are decided here. Shaders write display colours directly (own tone curve, no three.js output step).
+import { MAX_RISE } from './ground';
+
+const f = (x: number) => x.toFixed(6);
+
+/** Shared by symbols and baking passes. */
+const COMMON = /* glsl */`
+precision highp float;
+uniform float uTime; uniform vec3 uSun; uniform float uClouds; uniform vec3 uEye;
+vec3 display(vec3 c) { // gentle filmic shoulder, then fast gamma (~2.0)
+  c *= 1.18; c = c * (1.0 + c * 0.18) / (1.0 + c * 0.54);
+  return sqrt(clamp(c, 0.0, 1.0));
+}
+// The world is darker and greyer than the planes, airports and routes on it, so those stand out
+vec3 backdrop(vec3 c) { return display(mix(vec3(dot(c, vec3(0.21, 0.72, 0.07))), c, 0.88) * 0.52); }
+`;
+
+/** Fullscreen quad vertex shader for one-time GPU baking passes. */
+export const BAKE_VERT = /* glsl */`
+void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+/** One-time 2D equirectangular cloud map bake: RG = (lit colour greyscale, alpha) so per-frame clouds use 1 texture fetch. */
+export const BAKE_CLOUD_FRAG = /* glsl */`
+precision highp float; precision highp sampler3D;
+uniform sampler3D uNoise; uniform vec2 uRes;
+out vec4 outCloud;
+float cloudAt(vec3 p) {
+  vec3 q = p * vec3(0.8, 1.15, 0.8);
+  q += (vec3(texture(uNoise, q * 0.7).r, texture(uNoise, q * 0.7 + 0.37).r, texture(uNoise, q * 0.7 + 0.71).r) - 0.5) * 0.35;
+  float a = texture(uNoise, q).r * 0.46 + texture(uNoise, q * 2.9 + 0.3).r * 0.27 + texture(uNoise, q * 8.3).r * 0.17 + texture(uNoise, q * 23.0).r * 0.10;
+  return smoothstep(0.53, 0.72, a);
+}
+vec3 display(vec3 c) {
+  c *= 1.18; c = c * (1.0 + c * 0.18) / (1.0 + c * 0.54);
+  return sqrt(clamp(c, 0.0, 1.0));
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float lon = (uv.x - 0.5) * 6.28318530718, lat = (uv.y - 0.5) * 3.14159265359;
+  float ph = lon + 3.14159265359, cl = cos(lat);
+  vec3 n = vec3(-cos(ph) * cl, sin(lat), sin(ph) * cl);
+  vec3 east = vec3(sin(ph), 0.0, cos(ph)), north = cross(n, east);
+  if (north.y < 0.0) north = -north;
+  vec3 sunDir = normalize(-0.62 * east + 0.5 * north + 0.62 * n);
+  float a = cloudAt(n);
+  float lit = cloudAt(normalize(n + sunDir * 0.02));
+  vec3 col = mix(vec3(1.0, 0.978130, 0.935197), vec3(0.456111, 0.562626, 0.736219), clamp(lit * 0.9 - (1.0 - a) * 0.4, 0.0, 1.0)) * 0.95;
+  vec3 disp = display(mix(vec3(dot(col, vec3(0.21, 0.72, 0.07))), col, 0.88) * 0.52);
+  outCloud = vec4(disp, a);
+}
+`;
+
+/** One-time 32x32 height map extract from the raw tile atlas for vertex displacement. */
+export const BAKE_HEIGHT_FRAG = /* glsl */`
+precision highp float;
+uniform sampler2D uMap; uniform float uSize;
+out vec4 outHeight;
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5) / (uSize - 1.0);
+  vec2 hp = (vec2(2.0, 0.0) + (4.0 + clamp(uv * 512.0, 2.0, 510.0)) / 520.0) / 3.0;
+  vec2 d = vec2(2.0 / 1560.0);
+  float hv = 0.25 * (texture(uMap, hp + vec2(-d.x, -d.y)).r + texture(uMap, hp + vec2(d.x, -d.y)).r
+                   + texture(uMap, hp + vec2(-d.x,  d.y)).r + texture(uMap, hp + vec2(d.x,  d.y)).r);
+  outHeight = vec4(hv, 0.0, 0.0, 1.0);
+}
+`;
+
+/** One-time per-tile GPU bake: turns the 9-plane raw WebP + 3D noise + NW relief lighting + backdrop curve into one display-ready RGBA8 texture (RGB = final sRGB, A = wet). */
+export const BAKE_FRAG = /* glsl */`
+precision highp float; precision highp sampler3D;
+uniform sampler3D uNoise; uniform sampler2D uMap; uniform vec4 uTile; uniform float uSize;
+out vec4 outAlbedo;
+vec3 srgb(float r, float g, float b) { return pow(vec3(r, g, b), vec3(2.2)); }
+vec3 display(vec3 c) {
+  c *= 1.18; c = c * (1.0 + c * 0.18) / (1.0 + c * 0.54);
+  return sqrt(clamp(c, 0.0, 1.0));
+}
+vec3 backdrop(vec3 c) { return display(mix(vec3(dot(c, vec3(0.21, 0.72, 0.07))), c, 0.88) * 0.52); }
+float plane(vec2 uv, float x, float y) { return texture(uMap, (vec2(x, y) + (4.0 + uv * 512.0) / 520.0) / 3.0).r; }
+float slope(float e) { e = e * 2.0 - 1.0; return 0.12 * e / sqrt(max(1.0 - e * e, 0.03)); }
+void main() {
+  // Edge-to-edge texel centres so adjacent tiles sample identical world coordinates along shared seams.
+  vec2 uv = (gl_FragCoord.xy - 0.5) / (uSize - 1.0);
+  float lat = uTile.x - uv.y * uTile.z, lon = uTile.y + uv.x * uTile.z;
+  float ph = lon + 3.14159265359, cl = cos(lat);
+  vec3 n = vec3(-cos(ph) * cl, sin(lat), sin(ph) * cl);
+  vec3 east = vec3(sin(ph), 0.0, cos(ph)), north = cross(n, east);
+  if (north.y < 0.0) north = -north;
+
+  vec4 fine = texture(uNoise, n * 61.0), mid = texture(uNoise, n * 13.0), wide = texture(uNoise, n * 2.1);
+  float grain = fine.r - 0.5, patchy = mid.r - 0.5;
+
+  float hv = plane(uv, 2.0, 0.0), sx = slope(plane(uv, 0.0, 0.0)), sy = slope(plane(uv, 1.0, 0.0));
+  float km = hv > 0.3 ? pow((hv - 0.3) / 0.7, 2.0) * 8.5 : 0.0;
+  float water = plane(uv, 0.0, 1.0), trees = plane(uv, 1.0, 1.0), urban = plane(uv, 2.0, 1.0);
+  float dry = plane(uv, 0.0, 2.0), crops = plane(uv, 1.0, 2.0), ice = plane(uv, 2.0, 2.0);
+  float steep = length(vec2(sx, sy));
+  float s2 = n.y * n.y;
+  float temp = 29.0 - 45.0 * s2 - 5.5 * km + patchy * 5.0;
+  float warm = smoothstep(8.0, 22.0, temp), cold = smoothstep(2.0, -7.0, temp);
+
+  // Open ground from lush to desert
+  vec3 grass = mix(srgb(0.36, 0.48, 0.25), srgb(0.37, 0.51, 0.22), warm);
+  vec3 steppe = mix(srgb(0.62, 0.60, 0.36), srgb(0.74, 0.64, 0.38), warm);
+  vec3 sand = mix(srgb(0.70, 0.62, 0.50), srgb(0.90, 0.74, 0.49), warm);
+  sand = mix(sand, srgb(0.80, 0.50, 0.31), warm * smoothstep(0.40, 0.75, wide.r + patchy * 0.45 + grain * 0.15) * 0.8);
+  float d = clamp(dry + patchy * 0.18 + grain * 0.08, 0.0, 1.0);
+  vec3 col = mix(mix(grass, steppe, smoothstep(0.08, 0.48, d)), sand, smoothstep(0.52, 0.88, d));
+  col = mix(col, srgb(0.53, 0.52, 0.39), cold * (1.0 - smoothstep(0.7, 1.0, d) * 0.6)); // tundra
+  // Farmland: patchwork of fields (faded on coarse tiles so it never aliases into a grid)
+  float field = mix(0.42, texture(uNoise, n * 97.0).b, smoothstep(0.35, 0.12, uTile.z));
+  vec3 farm = mix(srgb(0.36, 0.48, 0.23), srgb(0.53, 0.57, 0.31), smoothstep(0.15, 0.55, field));
+  farm = mix(farm, srgb(0.69, 0.63, 0.38), smoothstep(0.60, 0.92, field) * (0.65 + dry));
+  col = mix(col, farm, smoothstep(0.25, 0.75, crops + grain * 0.35) * 0.85);
+  // Forest, with canopy texture
+  vec3 wood = mix(srgb(0.21, 0.36, 0.17), srgb(0.12, 0.36, 0.15), warm);
+  wood = mix(wood, srgb(0.19, 0.32, 0.23), cold);
+  float canopy = smoothstep(0.30, 0.62, trees + grain * 0.45 + patchy * 0.12);
+  col = mix(col, wood * (0.72 + 0.65 * fine.g), canopy * 0.94);
+  // Rock on steep or high ground, then snow
+  float rock = smoothstep(0.16, 0.42, steep + grain * 0.14) * smoothstep(0.7, 2.4, km + warm) * (1.0 - canopy * 0.6);
+  rock = max(rock, smoothstep(-5.0, -10.0, temp) * smoothstep(0.8, 2.2, km) * 0.8);
+  col = mix(col, mix(srgb(0.50, 0.47, 0.43), srgb(0.62, 0.50, 0.38), smoothstep(0.4, 0.9, dry)) * (0.85 + 0.4 * fine.r), rock);
+  float snow = smoothstep(-6.5, -10.5, temp + steep * 4.0 + grain * 5.0 - 1.0 + (1.0 - smoothstep(0.24, 0.44, s2)) * (4.5 + 4.0 * dry)) * smoothstep(0.5, 1.5, km);
+  snow = max(snow, smoothstep(0.35, 0.6, ice + grain * 0.3));
+  col = mix(col, srgb(0.95, 0.97, 1.0), snow);
+  // Cities: a pale street pattern
+  float town = smoothstep(0.32, 0.6, urban + grain * 0.2) * (1.0 - snow);
+  col = mix(col, mix(srgb(0.55, 0.53, 0.52), srgb(0.80, 0.76, 0.71), smoothstep(0.35, 0.65, texture(uNoise, n * 150.0).g)), town * 0.85);
+
+  // Bake NW upper-left relief lighting directly since OrbitControls keeps North up
+  vec3 sunDir = normalize(-0.62 * east + 0.5 * north + 0.62 * n);
+  vec3 nn = normalize(n - (east * sx + north * sy) * 4.6 - (fine.rgr - 0.5) * (0.16 * (rock + canopy * 0.8)));
+  float sun = max(0.0, dot(nn, sunDir)), sky = 0.5 + 0.5 * dot(nn, n);
+  vec3 light = vec3(1.0, 0.893291, 0.717607) * (sun * 1.8) + vec3(0.279948, 0.428157, 0.755091) * (0.40 * sky);
+  col *= light;
+
+  // Water: 4-tap blurred depth avoids needing mipmaps on the temporary 1560 px raw atlas
+  vec2 hp = (vec2(2.0, 0.0) + (4.0 + clamp(uv * 512.0, 2.0, 510.0)) / 520.0) / 3.0;
+  vec2 hd = vec2(1.5 / 1560.0);
+  float hs = 0.25 * (texture(uMap, hp + vec2(-hd.x, -hd.y)).r + texture(uMap, hp + vec2(hd.x, -hd.y)).r
+                   + texture(uMap, hp + vec2(-hd.x,  hd.y)).r + texture(uMap, hp + vec2(hd.x,  hd.y)).r);
+  float depth = hs < 0.3 ? pow((0.3 - hs) / 0.3, 2.0) * 8.0 : 0.0;
+  float edge = max(fwidth(water), 0.02), w = water + grain * 0.10;
+  float wet = smoothstep(0.5 - edge, 0.5 + edge, w);
+  if (wet > 0.0) {
+    vec3 shelf = mix(srgb(0.13, 0.42, 0.52), srgb(0.13, 0.62, 0.66), warm);
+    vec3 sea = mix(shelf, srgb(0.07, 0.30, 0.47), smoothstep(0.02, 0.42, depth + patchy * 0.14 + grain * 0.10));
+    sea = mix(sea, srgb(0.035, 0.165, 0.33), smoothstep(0.12, 3.6, depth));
+    if (hv > 0.31) sea = srgb(0.12, 0.36, 0.50); // lakes and rivers
+    sea *= 0.88 + 0.22 * wide.r;
+    sea = mix(sea, srgb(0.88, 0.93, 0.97), smoothstep(0.86, 0.95, abs(n.y) + patchy * 0.10) * step(hv, 0.31)); // polar sea ice
+    float foam = smoothstep(0.80, 0.55, w) * smoothstep(0.30, 0.0, depth) * step(hv, 0.31);
+    vec3 wcol = sea * (0.55 + 0.75 * max(0.0, dot(n, sunDir)));
+    wcol = mix(wcol, srgb(0.80, 0.92, 0.92), foam * 0.38);
+    col = mix(col, wcol, wet);
+  }
+
+  outAlbedo = vec4(backdrop(col), wet);
+}
+`;
+
+export const TERRAIN_VERT = /* glsl */`
+precision highp float;
+uniform sampler2D uHeight; uniform vec4 uTile; uniform vec4 uRect; uniform vec3 uEye;
+attribute vec3 grid; // u, v (down), skirt
+varying vec2 vUv; varying vec2 vLL; varying float vHaze;
+void main() {
+  float lat = uTile.x - grid.y * uTile.z, lon = uTile.y + grid.x * uTile.z;
+  vec2 ruv = uRect.xy + grid.xy * uRect.z;
+  vUv = (0.5 + ruv * 511.0) / 512.0;
+  float ph = lon + 3.14159265359, c = cos(lat);
+  vec3 n = vec3(-cos(ph) * c, sin(lat), sin(ph) * c);
+  float v = textureLod(uHeight, (0.5 + ruv * 31.0) / 32.0, 0.0).r;
+  float h = max(0.0, (v - 0.3) / 0.7); h = h * h * ${f(MAX_RISE)};
+  vec3 pos = n * (1.0 + h - grid.z * 0.004);
+  vec3 view = normalize(uEye - pos);
+  float rim = 1.0 - max(0.0, dot(n, view));
+  float r2 = rim * rim;
+  vHaze = clamp(0.66 * r2 * r2 + 0.05 * rim, 0.0, 0.85);
+  vLL = vec2(lon / 6.28318530718 + 0.5, lat / 3.14159265359 + 0.5);
+  gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
+}`;
+
+export const TERRAIN_FRAG = /* glsl */`
+precision mediump float;
+uniform sampler2D uAlbedo; uniform sampler2D uOverlay; uniform sampler2D uCloudMap;
+uniform float uTime; uniform float uClouds;
+varying vec2 vUv; varying vec2 vLL; varying float vHaze;
+void main() {
+  vec4 alb = texture2D(uAlbedo, vUv);
+  vec3 col = alb.rgb;
+  if (uClouds > 0.01) {
+    vec2 suv = vec2(vLL.x + uTime * 0.00012 - 0.004, clamp(vLL.y + 0.004, 0.0, 1.0));
+    col *= 1.0 - 0.34 * uClouds * texture2D(uCloudMap, suv).a;
+  }
+  vec4 tint = texture2D(uOverlay, vLL); // country status: owned, in reach, selected, out of reach
+  col = mix(col, tint.rgb * 0.72, tint.a * 0.75 * (1.0 - alb.a));
+  gl_FragColor = vec4(mix(col, vec3(0.41, 0.58, 0.78), vHaze), 1.0);
+}`;
+
+/** Merged per-tile trees and buildings: lighting and colours are baked once in World.plant() so the vertex shader is trivial. */
+export const PROP_VERT = /* glsl */`
+precision highp float;
+attribute vec3 foot; attribute vec3 offset; attribute vec3 color; attribute float rnd;
+uniform float uGrow; uniform vec3 uEye;
+varying vec3 vCol;
+void main() {
+  float g = smoothstep(0.0, 0.5, uGrow - rnd * 0.5) * smoothstep(0.75, 0.48, length(uEye - foot));
+  vCol = color;
+  gl_Position = g <= 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(foot + offset * g, 1.0);
+}`;
+export const PROP_FRAG = /* glsl */`
+precision mediump float;
+varying vec3 vCol;
+void main() { gl_FragColor = vec4(vCol, 1.0); }
+`;
+
+export const CLOUD_VERT = /* glsl */`
+precision highp float;
+uniform vec3 uEye; uniform float uClouds;
+varying vec2 vUv; varying float vFade; varying float vHaze;
+void main() {
+  vec3 n = normalize(position);
+  float rim = max(0.0, dot(n, normalize(uEye - position)));
+  float ir = 1.0 - rim, ir2 = ir * ir;
+  vHaze = clamp(0.66 * ir2 * ir2 + 0.05 * ir, 0.0, 0.85);
+  vFade = uClouds * 0.86 * smoothstep(0.0, 0.25, rim);
+  vUv = uv;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+}`;
+export const CLOUD_FRAG = /* glsl */`
+precision mediump float;
+uniform sampler2D uCloudMap; uniform float uTime;
+varying vec2 vUv; varying float vFade; varying float vHaze;
+void main() {
+  vec4 c = texture2D(uCloudMap, vec2(vUv.x + uTime * 0.00012, vUv.y));
+  float a = c.a * vFade;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(mix(c.rgb, vec3(0.41, 0.58, 0.78), vHaze), a);
+}`;
+
+/** Glow of the air beyond the edge of the globe, from how close each view ray passes to the ground. */
+export const AIR_VERT = 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }';
+export const AIR_FRAG = /* glsl */`
+precision mediump float; uniform vec3 uEye; uniform vec3 uSun; varying vec3 vP;
+void main() {
+  vec3 r = normalize(vP - uEye); float t = -dot(uEye, r); vec3 c = uEye + r * max(t, 0.0);
+  float h = length(c) - 1.0;
+  if (h > 0.22) discard;
+  float hm = max(h, 0.0);
+  float a = exp(-hm * 42.0) * 0.85 + exp(-hm * 13.0) * 0.22;
+  a *= 0.55 + 0.6 * max(0.0, dot(normalize(c), uSun) + 0.35);
+  gl_FragColor = vec4(mix(vec3(0.22, 0.48, 0.95), vec3(0.70, 0.88, 1.0), exp(-hm * 60.0)) * a, 1.0);
+}`;
+
+/** Planes and airports: `px` wide on screen at any distance. part: spin centre x, y and kind (1 = status colour, 2 = propeller). */
+const SYMBOL_BASE = /* glsl */`
+attribute vec3 foot; attribute vec3 forward; attribute vec4 tint; attribute float px;
+uniform float uFocal; uniform float uShow;
+float sizeAt(vec3 p) { return px * uShow * -(viewMatrix * vec4(p, 1.0)).z / uFocal; }
+`;
+export const SYMBOL_VERT = COMMON + SYMBOL_BASE + /* glsl */`
+attribute vec3 color; attribute vec3 part;
+varying vec3 vCol;
+void main() {
+  vec3 up = normalize(foot);
+  if (dot(up, uEye) < 0.94) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 z = normalize(forward), y = normalize(up - z * dot(up, z)), x = cross(y, z);
+  vec3 p = position;
+  if (part.z > 1.5) { float a = uTime * 23.0, c = cos(a), s = sin(a); vec2 d = p.xy - part.xy; p.xy = part.xy + vec2(c * d.x - s * d.y, s * d.x + c * d.y); }
+  vec3 n = normalize(x * normal.x + y * normal.y + z * normal.z);
+  vec3 base = part.z == 1.0 ? tint.rgb : mix(color, tint.rgb, tint.a);
+  vCol = display(base * (vec3(1.0, 0.914084, 0.755091) * (max(0.0, dot(n, uSun)) * 1.15) + vec3(0.485150, 0.612066, 0.832177) * 0.62));
+  gl_Position = projectionMatrix * viewMatrix * vec4(foot + (x * p.x + y * p.y + z * p.z) * sizeAt(foot), 1.0);
+}`;
+export const SYMBOL_FRAG = /* glsl */`
+precision mediump float;
+varying vec3 vCol;
+void main() { gl_FragColor = vec4(vCol, 1.0); }
+`;
+/** Plane shadow on the ground below, pushed away from the sun. */
+export const SHADOW_VERT = COMMON + SYMBOL_BASE + /* glsl */`
+void main() {
+  vec3 up = normalize(foot);
+  if (dot(up, uEye) < 0.94) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 z = normalize(forward - up * dot(forward, up)), x = cross(up, z);
+  float h = length(foot) - 1.0, s = sizeAt(foot);
+  vec3 g = normalize(up - (uSun - up * dot(uSun, up)) * (h + s * 0.12)) * 1.0007;
+  gl_Position = projectionMatrix * viewMatrix * vec4(g + (x * position.x + z * position.z) * s * 0.92, 1.0);
+}`;
+export const SHADOW_FRAG = 'void main() { gl_FragColor = vec4(0.01, 0.03, 0.06, 0.34); }';
+
+/** Soft shadow on the ground around an airport. */
+export const PLOT_SHADOW_VERT = COMMON + SYMBOL_BASE + /* glsl */`
+varying vec2 vEdge;
+void main() {
+  vec3 up = normalize(foot);
+  if (dot(up, uEye) < 0.94) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 z = normalize(forward - up * dot(forward, up)), x = cross(up, z);
+  vec3 g = foot + (x * position.x + z * position.z - (uSun - up * dot(uSun, up)) * 0.14) * sizeAt(foot);
+  vEdge = uv * 2.0 - 1.0;
+  gl_Position = projectionMatrix * viewMatrix * vec4(g, 1.0);
+}`;
+/** Ribbon on the ground below a route, displaced like the plane shadows; wider and softer where the route is higher. */
+export const ROUTE_SHADOW_VERT = COMMON + /* glsl */`
+attribute vec3 next; attribute float side; uniform float uFocal; varying vec2 vEdge;
+vec3 ground(vec3 p) { vec3 up = normalize(p); return normalize(up - (uSun - up * dot(uSun, up)) * (length(p) - 1.0)) * 1.0007; }
+void main() {
+  vec3 g = ground(position), across = normalize(cross(g, ground(next) - g));
+  float px = 3.0 + min(5.0, (length(position) - 1.0) * 60.0);
+  vEdge = vec2(side, 0.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(g + across * side * px * -(viewMatrix * vec4(g, 1.0)).z / uFocal, 1.0);
+}`;
+export const SOFT_SHADOW_FRAG = /* glsl */`
+precision mediump float; varying vec2 vEdge;
+void main() {
+  vec2 a = 1.0 - smoothstep(0.5, 1.0, abs(vEdge));
+  gl_FragColor = vec4(0.01, 0.03, 0.06, 0.6 * a.x * a.y);
+}`;
