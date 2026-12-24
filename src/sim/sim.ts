@@ -263,11 +263,17 @@ export class Sim {
    *  command while paused. Kept out of changed() so nested/batched commands recompute only once. */
   flush() { if (this.state.started) this.scheduler.step(this.env, this.state.day, 0); }
 
+  /** Continues a saved run; the systems rebuild what the save leaves out (see save.ts). */
+  restore(saved: Partial<SimState>) {
+    Object.assign(this.state, saved);
+    this.changed('countries', 'fleet', 'openings');
+    this.flush();
+  }
   startGame(cc: string, airportIds: number[]): Result {
     if (airportIds.length !== B.startAirports || airportIds.some(i => this.airports[i]?.cc !== cc)) return `Pick ${B.startAirports} airports in one country`;
     const s = this.state;
     s.ownedCountries.add(cc);
-    for (const i of airportIds) { s.unlocked.add(i); s.capLevel.set(i, 1); s.opened.set(i, -Infinity); }
+    for (const i of airportIds) { s.unlocked.add(i); s.capLevel.set(i, 1); s.opened.set(i, -1e9); } // finite: a save (JSON) cannot hold -Infinity
     s.started = true;
     this.changed('fleet', 'openings');
     return null;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Globe, type Selection } from '../globe/Globe';
 import type { ColorMode } from '../globe/colors';
 import { loadWorld, type WorldAssets } from '../globe/world/ground';
+import { serialize } from '../sim/save';
 import { Sim } from '../sim/sim';
 import { pickAirports } from '../sim/subset';
 import { money, num, type WorldData } from '../sim/types';
@@ -10,6 +11,7 @@ import { SimCtx, type Ctx, type Dialog } from './ctx';
 import { ConnectionDialog, costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
 import { sample, SAMPLE_MS } from './metrics';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type ListId, type MapView } from './panels';
+import { loadSaves, newSaveKey, type SavedRun } from './saves';
 
 /** Pacing: at 1x one game hour passes per 8 real seconds (a ~150 km Sparrow round trip takes ~30 s). The sim advances in
  *  fixed steps of 1/8 game hour (1 real second at 1x), fine enough for queues to drain visibly during boarding. */
@@ -19,9 +21,14 @@ const MAX_TICKS_PER_FRAME = 64; // catch-up cap so a slow frame cannot snowball;
 const UI_REFRESH_MS = 200; // React panels re-render at most this often from sim ticks (player actions refresh at once)
 
 const VIEW_KEY = 'orthodrome.mapView';
+const AUTOSAVE_MS = 30_000; // also saved whenever the tab is hidden, reloaded or closed
 
 export function App() {
   const [sim, setSim] = useState<Sim | null>(null);
+  const [saveKey, setSaveKey] = useState(newSaveKey); // where the current run is saved
+  const [saves, setSaves] = useState<SavedRun[]>([]); // offered on the start screen
+  // Console debugging: sim.state, sim.scheduler.report(), sim.scheduler.logs('routing')
+  useEffect(() => { (window as unknown as { sim: Sim | null }).sim = sim; }, [sim]);
   useEffect(() => {
     Promise.all(['airports', 'countries'].map(f => fetch(`/data/${f}.json`).then(r => r.json())))
       .then(([airports, countries]) => {
@@ -36,12 +43,13 @@ export function App() {
           for (const b of [ids[1], ids[2]]) s.openRoute(ids[0], b);
           s.flush();
         }
-        (window as unknown as { sim: Sim }).sim = s; // console debugging: sim.state, sim.scheduler.report(), sim.scheduler.logs('routing')
+        setSaves(loadSaves(countries));
         setSim(s);
       });
   }, []);
   if (!sim) return <div className="loading">Loading world…</div>;
-  return <Game sim={sim} />;
+  return <Game sim={sim} saveKey={saveKey} saves={saves} onResume={r => { setSaveKey(r.key); setSim(r.sim); }}
+    onDelete={key => { localStorage.removeItem(key); setSaves(saves.filter(r => r.key !== key)); }} />;
 }
 
 /** Popup while dragging a new connection: price for the distance so far, or for the airport the drag snapped to. */
@@ -75,7 +83,7 @@ function GameOver({ sim }: { sim: Sim }) {
   );
 }
 
-function Game({ sim }: { sim: Sim }) {
+function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: string; saves: SavedRun[]; onResume(r: SavedRun): void; onDelete(key: string): void }) {
   const globeEl = useRef<HTMLDivElement>(null);
   const perf = useRef<HTMLOutputElement>(null);
   const globe = useRef<Globe | null>(null);
@@ -172,6 +180,21 @@ function Game({ sim }: { sim: Sim }) {
   useEffect(() => { globe.current?.frameSelection(sel); }, [sel, sim.started, ready]);
 
   useEffect(() => {
+    if (new URLSearchParams(location.search).has('demo')) return; // starts by itself, would fill up the saves
+    const save = () => {
+      if (!sim.started) return;
+      try {
+        if (sim.over) localStorage.removeItem(saveKey);
+        else localStorage.setItem(saveKey, serialize(sim));
+      } catch { setToast('The game could not be saved in this browser'); }
+    };
+    const hide = () => { if (document.hidden) save(); };
+    const timer = setInterval(save, AUTOSAVE_MS);
+    document.addEventListener('visibilitychange', hide);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', hide); };
+  }, [sim, saveKey]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2800);
     return () => clearTimeout(t);
@@ -219,7 +242,7 @@ function Game({ sim }: { sim: Sim }) {
           <BottomBar speed={speed} setSpeed={setSpeed} list={list} setList={setList} />
         </div>
       ) : (
-        <StartScreen onPreview={cc => select({ kind: 'country', cc })}
+        <StartScreen saves={saves} onResume={r => { setSel(null); onResume(r); }} onDelete={onDelete} onPreview={cc => select({ kind: 'country', cc })}
           onStart={(cc, ids) => { act(() => sim.startGame(cc, ids)); setSel(null); }} />
       )}
       {sim.over && <GameOver sim={sim} />}

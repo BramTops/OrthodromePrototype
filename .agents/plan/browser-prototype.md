@@ -18,7 +18,7 @@ Built at the project root. Type-checks, builds, headless sim test runs; verified
 ## Open / next
 
 - Owner playtest, then M4-style fun check; decide win/loss.
-- Known rough edges: overlapping labels for nearby airports; demand numbers untuned; no save.
+- Known rough edges: overlapping labels for nearby airports; demand numbers untuned.
 
 ## Playtest 1 follow-up (2026-12-15)
 

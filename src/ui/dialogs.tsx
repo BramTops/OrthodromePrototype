@@ -4,6 +4,7 @@ import type { Offer } from '../sim/sim';
 import { money, num } from '../sim/types';
 import { Bar } from './Bar';
 import { useGame } from './ctx';
+import { MAX_SAVES, type SavedRun } from './saves';
 
 function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean }) {
   return (
@@ -185,16 +186,32 @@ export function ExpandDialog() {
 }
 
 /** Start: pick a country only. Its largest airports are given (shown on the globe, not listed). */
-export function StartScreen({ onStart, onPreview }: { onStart(cc: string, ids: number[]): void; onPreview(cc: string): void }) {
+export function StartScreen({ saves, onResume, onDelete, onStart, onPreview }: { saves: SavedRun[]; onResume(r: SavedRun): void; onDelete(key: string): void; onStart(cc: string, ids: number[]): void; onPreview(cc: string): void }) {
   const { sim } = useGame();
   const countries = useMemo(() => sim.startCountries().map(cc => ({ cc, name: sim.countries.get(cc)?.name ?? cc }))
     .sort((a, b) => a.name.localeCompare(b.name)), [sim]);
   const [cc, setCc] = useState<string | null>(null);
+  const full = saves.length >= MAX_SAVES;
   const [q, setQ] = useState('');
   const pick = (c: string) => { setCc(c); onPreview(c); };
   return (
     <div className="start glass">
       <h1>Orthodrome <span className="dim">prototype</span></h1>
+      {saves.length > 0 && <>
+        <h4>Saved games <span className="dim">{saves.length} of {MAX_SAVES}</span></h4>
+        {saves.map(r => {
+          const s = r.sim, home = s && [...s.ownedCountries][0], name = home ? s.countries.get(home)?.name ?? home : 'Cannot be loaded';
+          return (
+            <div key={r.key} className="save">
+              <button className="btn" disabled={!s} title="Continue this game" onClick={() => onResume(r)}>
+                <span className="row-label">{name}{s && <small>{s.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} · {num(s.unlocked.size)} airports · {money(s.cash)}</small>}</span>
+              </button>
+              <button className="icon" title="Delete this game" aria-label={`Delete saved game: ${name}`} onClick={() => { if (confirm(`Delete this saved game (${name})?`)) onDelete(r.key); }}>✕</button>
+            </div>
+          );
+        })}
+        <h4>New game</h4>
+      </>}
       <p className="dim">Pick a home country to start your airline in 1950. You get its {B.startAirports} largest airports, {money(B.startCash)} and the Sparrow 20.</p>
       <input placeholder="Search country…" value={q} onChange={e => setQ(e.target.value)} />
       <div className="list">
@@ -204,7 +221,8 @@ export function StartScreen({ onStart, onPreview }: { onStart(cc: string, ids: n
           </div>
         ))}
       </div>
-      <button className="btn primary big" disabled={!cc} onClick={() => cc && onStart(cc, sim.startAirports(cc))}>Start airline</button>
+      {full && <p className="dim">All {MAX_SAVES} saves are in use. Delete one to start a new airline.</p>}
+      <button className="btn primary big" disabled={!cc || full} onClick={() => cc && onStart(cc, sim.startAirports(cc))}>Start airline</button>
     </div>
   );
 }

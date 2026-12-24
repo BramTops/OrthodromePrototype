@@ -18,6 +18,7 @@ npm run dev        # open the printed URL
 - World: airports are invisible until announced. Those in your countries are announced and open by themselves (`systems/worldGrowth.ts`). Once all are open, time stands still until you pick the next country, for free. Buying a country earlier costs money (the Expand dialog lists the 5 nearest, the map offers all in reach). The Expand dialog can also open the next airport at once, for free. Connections to an announced airport can be bought ahead.
 - Losing: a queue above its limit for more than `overflowGraceDays` costs reputation, 0 = game over (`rep*` in `balance.ts`).
 - Score: open airports in the largest connected network. The connection dialog, the drag popup and closing a connection preview the change; the best per seed is kept in the browser.
+- Saving: automatic, one save per run in the browser, at most 5 (every 30 s and when the tab is hidden or closed; not with `?demo`), continued or deleted on the start screen, removed at game over. When the structure of saved state changes, add a migration in `src/sim/save.ts`.
 - Keys: Space pause, 1-5 = 1×/5×/20×/60×/240×, Esc closes the dialog, then the selection, then the open list. Pacing: 1× = 1 game hour per 8 real seconds (a ~150 km Sparrow round trip takes ~30 s).
 - Camera: selecting a route/airport/country frames it between the panels; nothing selected frames all unlocked airports.
 - `npm run simtest -- DE 500`: headless bot for balance probing that also checks that no passenger gets lost (`careless` = ignores overflowing queues, `spawnK=40` = try a balance value, `survey 150 DE,FR` = one line per country, `check` = plane economics); ends with the per-system timing report.
@@ -31,12 +32,14 @@ npm run dev        # open the printed URL
 | `src/sim/balance.ts` | All balance numbers, aircraft and research. Tune here |
 | `src/sim/sim.ts` | Sim facade: world, queries, player commands. No rendering code |
 | `src/sim/state.ts`, `rules.ts` | Plain-data sim state and types; pure shared game rules |
+| `src/sim/save.ts` | Save format, its version and the migrations of older saves |
 | `src/sim/passengers.ts` | What one passenger does: choose a flight, queue, pay, arrive |
 | `src/sim/scheduler.ts` | Multi-rate scheduler in game time: signals, periods, slices, timings, per-system logs |
 | `src/sim/systems/` | One file per sim system; `index.ts` sets the run order (design: `gameplan.md` §7) |
 | `src/globe/` | Three.js globe, arcs, planes, picking; `tiles.ts` = satellite images |
 | `src/globe/world/` | Drawn 3D world: `World.ts` terrain levels of detail, trees, buildings; `shaders.ts` all colours, water, clouds, air; `models.ts` plane and airport models, `Symbols.ts` draws them |
 | `src/ui/` | React panels, cards and dialogs |
+| `src/ui/saves.ts` | The saved runs in the browser's storage |
 | `scripts/build_data.py` | Converts raw data into `public/data/` |
 | `scripts/fetch_world.py`, `build_world.py` | Download and bake the terrain data of the 3D world |
 

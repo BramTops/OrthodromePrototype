@@ -231,7 +231,10 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .start h1 { margin: 0 0 4px; font-size: 24px; }
 .start { width: 380px; }
 .start input:not([type]) { min-width: 0; margin: 10px 0 8px; }
-.start .list { padding: 0; }
+.start .list { padding: 0; flex-shrink: 0; flex-basis: 120px; }
+.start { overflow-y: auto; }
+.save { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.save .btn { flex: 1; min-width: 0; text-align: left; }
 
 .toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); z-index: 20; background: rgba(60, 14, 26, 0.95); border: 1px solid rgba(239, 71, 111, 0.5); padding: 8px 14px; border-radius: 8px; }
 
