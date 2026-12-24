@@ -1,13 +1,16 @@
 // Planes, every tick. A landed plane first lets people off one by one (arrivals leave, transfers queue for their next
 // flight), then boards the longest waiting people for its next stop, and leaves. Each takes half of B.boardingH. Everybody
-// pays for the leg when boarding (the ledger adds it to cash); measured rates feed the UI.
+// pays for the leg when boarding (the ledger adds it to cash); measured rates feed the UI. Shortly before landing a plane
+// needs a free gate. Without one it flies rounds of B.holdH until there is, first come, first served.
+// Connections advance one after another within a tick, so a gate can change hands up to one tick early or late.
 import { B } from '../balance.ts';
 import { deboard, payLeg } from '../passengers.ts';
-import { operates, planeStats, roundTrips } from '../rules.ts';
+import { gateAt, goal, hasGate, holdShare, operates, origin, planeStats, roundTrips } from '../rules.ts';
 import type { SystemDef } from '../scheduler.ts';
 import type { Env, Plane, PlaneOp } from '../state.ts';
 
 const GROUND_DAYS = B.boardingH / 24, BOARD_DAYS = GROUND_DAYS / 2, DEBOARD_DAYS = GROUND_DAYS - BOARD_DAYS;
+export const HOLD_DAYS = B.holdH / 24;
 const MOVING = 0.75; // share of both halves in which people move: the full load stays visible just after landing and before take-off
 /** Share of the people still on board of a deboarding plane. */
 const aboard = (left: number) => Math.min(1, left / (MOVING * DEBOARD_DAYS));
@@ -31,10 +34,6 @@ function place(op: PlaneOp, leg: number, phase: number) {
   else { op.mode = 'fly'; op.left = half - x; op.dur = leg; }
 }
 
-/** Where the current leg of a plane starts and ends. */
-const origin = (op: PlaneOp) => (op.dir ? op.b : op.a);
-const goal = (op: PlaneOp) => (op.dir ? op.a : op.b);
-
 interface Unit { op: PlaneOp; seats: number; speed: number; leg: number }
 
 export const ops: SystemDef<Env> = {
@@ -48,7 +47,8 @@ export const ops: SystemDef<Env> = {
     s.measured.pax *= decay; s.measured.revenue *= decay; s.delivered.rate *= decay;
     for (const q of s.queues.values()) q.joined *= decay;
     for (const q of s.unrouted.values()) q.joined *= decay;
-    const empty = (op: PlaneOp) => { const pax = op.pax; op.pax = []; deboard(world, s, op.mode === 'deboard' ? origin(op) : goal(op), pax); };
+    const start = ctx.day - dt;
+    const hold = (op: PlaneOp, leg: number, now: number) => { op.mode = 'hold'; op.left = HOLD_DAYS; op.dur = leg; op.since = now; op.cleared = false; };
     /** `before` = op.left at the start of this step. */
     const letOff = (op: PlaneOp, before: number) =>
       deboard(world, s, origin(op), op.pax.splice(0, Math.ceil(op.pax.length * (1 - aboard(op.left) / aboard(before)) - 1e-6)));
@@ -68,6 +68,20 @@ export const ops: SystemDef<Env> = {
         for (const x of [m, s.measured]) { x.pax += on.length / B.rateDays; x.revenue += rev / B.rateDays; }
         op.revenue += rev / B.rateDays;
       };
+      const fix = holdShare(r.dist);
+      /** At the holding pattern, on arrival or after a round: on to the airport, or (another) round. */
+      const arrive = ({ op, leg }: Unit, now: number) => {
+        if (hasGate(world, s, goal(op), op)) { op.mode = 'fly'; op.cleared = true; op.dur = leg; op.left = fix * leg; }
+        else hold(op, leg, op.mode === 'hold' ? op.since! : now);
+      };
+      /** Moves a plane to a new place in its round trip. When that takes a gate that is not free, it holds at that airport. */
+      const put = ({ op, leg }: Unit, { dir, mode, left, dur, cleared }: PlaneOp) => {
+        const at = gateAt({ ...op, dir, mode, cleared }), ok = at < 0 || at === gateAt(op) || hasGate(world, s, at);
+        Object.assign(op, { dir, mode, left, dur, cleared });
+        if (ok) return;
+        if (mode !== 'fly') op.dir = dir ? 0 : 1;
+        hold(op, leg, start);
+      };
       const units: Unit[] = [], fresh = new Set<PlaneOp>();
       const phase = new Map<PlaneOp, number>();
       for (const id of r.planes) {
@@ -75,40 +89,53 @@ export const ops: SystemDef<Env> = {
         let op = s.planeOps.get(id);
         if (op) {
           if (op.mode === 'fly' && op.dur !== leg) { op.left *= leg / op.dur; op.dur = leg; } // new speed in mid-air: same place on the way
+          if (op.mode === 'hold') op.dur = leg;
           phase.set(op, phaseOf(op, leg));
         } else {
-          op = { route: r.id, a: r.a, b: r.b, dir: 0, mode: 'board', left: BOARD_DAYS, dur: BOARD_DAYS, pax: [], revenue: 0, load: 0 };
+          op = { route: r.id, a: r.a, b: r.b, dir: 0, mode: 'fly', left: leg, dur: leg, pax: [], revenue: 0, load: 0 };
           s.planeOps.set(id, op);
           fresh.add(op);
         }
         op.revenue *= decay;
         live.add(id);
-        units.push({ op, seats: st.seats, speed: st.speed, leg });
+        const u = { op, seats: st.seats, speed: st.speed, leg };
+        units.push(u);
+        if (fresh.has(op)) put(u, { ...op, mode: 'board', left: BOARD_DAYS, dur: BOARD_DAYS });
       }
       // Fleet on the route changed: space planes of the same speed evenly over their round trip, keeping their order and
       // the first one's position. Planes of different speeds are not spaced against each other (they would drift apart
       // anyway). People on a plane that is moved to another leg, or back to the gate, are let off where they were going
-      // (where the plane is when it was already deboarding).
+      // (where the plane is when it was already deboarding). Holding planes keep their place in the line.
       const roster = r.planes.join();
       if (s.rosters.get(r.id) !== roster) {
         s.rosters.set(r.id, roster);
         for (const speed of new Set(units.map(u => u.speed))) {
-          const order = units.filter(u => u.speed === speed)
+          const order = units.filter(u => u.speed === speed && (u.op.mode !== 'hold' || fresh.has(u.op)))
             .sort((x, y) => (phase.get(x.op) ?? Infinity) - (phase.get(y.op) ?? Infinity) || 0);
           if (order.length < 2) continue;
           const anchor = phase.get(order[0].op) ?? 0;
-          order.forEach(({ op, leg }, k) => {
-            const next = { ...op };
-            place(next, leg, anchor + k / order.length);
-            if (!fresh.has(op) && (next.dir !== op.dir || (next.mode !== op.mode && !(op.mode === 'board' && next.mode === 'fly')))) empty(op);
-            Object.assign(op, { dir: next.dir, mode: next.mode, left: next.left, dur: next.dur });
+          const old = order.map(({ op }) => ({ ...op }));
+          const next = order.map(({ op, leg }, k) => {
+            const to = { ...op };
+            place(to, leg, anchor + k / order.length);
+            to.cleared = to.mode === 'fly' && to.left <= fix * to.dur;
+            return to;
+          });
+          order.forEach(({ op }, k) => { if (gateAt(op) !== gateAt(next[k])) { op.mode = 'fly'; op.cleared = false; } }); // free their gates before taking new ones
+          order.forEach((u, k) => {
+            const op = u.op, was = old[k];
+            put(u, next[k]);
+            // Same leg and not back to the gate: everybody stays on board
+            if (op.dir === was.dir && (op.mode === was.mode || (was.mode !== 'deboard' && (op.mode === 'fly' || op.mode === 'hold')))) return;
+            op.pax = [];
+            deboard(world, s, was.mode === 'deboard' ? origin(was) : goal(was), was.pax);
           });
         }
       }
       // Advance in steps that end at the next landing or departure, so a plane never skips one
       for (let t = 0; t < dt;) {
         let step = dt - t;
-        for (const { op } of units) step = Math.min(step, op.left);
+        for (const { op } of units) step = Math.min(step, Math.max(0, op.left - (op.mode === 'fly' && !op.cleared ? fix * op.dur : 0)));
         t += step;
         for (const u of units) {
           const op = u.op, before = op.left;
@@ -121,9 +148,11 @@ export const ops: SystemDef<Env> = {
             board(u);
             if (op.left > 0) continue;
             op.load = op.pax.length / u.seats;
-            op.mode = 'fly'; op.left = op.dur = u.leg;
+            op.mode = 'fly'; op.left = op.dur = u.leg; op.cleared = false;
+          } else if (op.mode === 'hold' ? op.left === 0 : !op.cleared && op.left <= fix * op.dur + 1e-12) {
+            arrive(u, start + t);
           } else if (op.left === 0) {
-            op.dir = op.dir ? 0 : 1;
+            op.dir = op.dir ? 0 : 1; op.cleared = false;
             op.mode = 'deboard'; op.left = op.dur = DEBOARD_DAYS;
           }
         }
@@ -132,7 +161,7 @@ export const ops: SystemDef<Env> = {
     // Sold planes: whoever was on board gets off at the gate, or where they were flying to
     for (const [id, op] of s.planeOps) if (!live.has(id)) {
       s.planeOps.delete(id);
-      deboard(world, s, op.mode === 'fly' ? goal(op) : origin(op), op.pax);
+      deboard(world, s, op.mode === 'fly' || op.mode === 'hold' ? goal(op) : origin(op), op.pax);
     }
     const routes = new Set(s.routes.map(r => r.id));
     for (const k of s.routeOps.keys()) if (!routes.has(k)) s.routeOps.delete(k);

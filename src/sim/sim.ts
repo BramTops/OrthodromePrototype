@@ -103,7 +103,13 @@ export class Sim {
     const tanks = this.researched.has('tanks') ? UPGRADE_EFFECT.tanks.range! : 1;
     return Math.max(...this.unlockedTypes().map(t => t.range)) * tanks;
   }
-  airportCapacity(i: number): number { return R.airportCapacity(this.world, this.state, i); }
+  /** Gates of airport i, how many are taken, and how many planes are holding for one (of one connection, when given). */
+  gates(i: number, route?: number) {
+    const { used, holding } = R.gateUse(this.state, i);
+    return { total: R.gates(this.world, this.state, i), used, holding: holding.filter(o => route === undefined || o.route === route).length };
+  }
+  /** Price of one more gate, null at the maximum. */
+  gateCost(i: number): number | null { return B.gateCost[R.gates(this.world, this.state, i) - 1] ?? null; }
   /** Soft cap of each queue at airport i. */
   queueSoft(i: number): number { return R.queueSoft(this.world, this.state, i); }
   queueLevel(q: Queue) { return R.queueLevel(q, this.queueSoft(q.at)); }
@@ -118,7 +124,7 @@ export class Sim {
   landed(route: number, at: number) {
     return this.planes.flatMap(p => {
       const op = p.route === route ? this.state.planeOps.get(p.id) : undefined;
-      return op && op.mode !== 'fly' && (op.dir ? op.b : op.a) === at ? [{ id: p.id, mode: op.mode, load: op.pax.length, seats: R.planeStats(p).seats }] : [];
+      return op && (op.mode === 'deboard' || op.mode === 'board') && R.origin(op) === at ? [{ id: p.id, mode: op.mode, load: op.pax.length, seats: R.planeStats(p).seats }] : [];
     });
   }
   /** People at airport i whose destination cannot be reached, by destination (most first). */
@@ -296,6 +302,12 @@ export class Sim {
     if (!this.unlocked.has(i) || lvl >= 3) return 'Not possible';
     const e = this.spend(B.capUpgrade[lvl - 1]); if (e) return e;
     this.state.capLevel.set(i, lvl + 1); this.changed(); return null;
+  }
+  addGate(i: number): Result {
+    const cost = this.gateCost(i);
+    if (!this.unlocked.has(i) || cost === null) return 'Not possible';
+    const e = this.spend(cost); if (e) return e;
+    this.state.gates.set(i, R.gates(this.world, this.state, i) + 1); this.changed(); return null;
   }
   /** Opens a connection with its first plane. */
   openRoute(a: number, b: number): number | string {

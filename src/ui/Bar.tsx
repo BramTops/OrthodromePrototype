@@ -32,7 +32,7 @@ export interface Spec { id: string; label: string; v: number; of: number; fmt(v:
 
 /** Title-card bars per entity kind. The lists show one of them, picked with a toggle. */
 export const BARS = {
-  airport: [{ id: 'queue', label: 'Queue' }, { id: 'demand', label: 'Demand' }],
+  airport: [{ id: 'queue', label: 'Queue' }, { id: 'demand', label: 'Demand' }, { id: 'gates', label: 'Gates' }],
   route: [{ id: 'thr', label: 'Throughput' }, { id: 'profit', label: 'Profit' }],
   destination: [{ id: 'queue', label: 'Queue' }],
 } as const;
@@ -50,7 +50,15 @@ export function airportBars(sim: Sim, i: number, level?: 'over' | 'drain'): Spec
       title: `${num(q)} people waiting, room for ${num(max)} over all queues${level ? '; at least one queue is over its limit' : ''}` },
     { id: 'demand', label: 'Demand', v: d, of: scale([...sim.unlocked].map(u => cur(`a${u}.demand`)), FLOOR.airportDemand), fmt: perDay, k: `a${i}.demand`,
       title: `${num(d)} people a day join the queues for your connections (transfers included, average of the last 5 days), relative to your other airports` },
+    airportGatesBar(sim, i),
   ];
+}
+
+/** Planes that are at the airport or want to be, so above its number of gates planes are holding. */
+export function airportGatesBar(sim: Sim, i: number): Spec {
+  const { total, used, holding } = sim.gates(i);
+  return { id: 'gates', label: 'Gates', v: used + holding, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, tone: holding ? 'warn' : '',
+    title: `${used} of ${total} gates taken (a plane about to land counts)${holding ? `, ${holding} plane${holding > 1 ? 's' : ''} holding until one is free` : ''}` };
 }
 
 /** Title-card bar of the selected airport. Every route passenger/day boards or gets off here, so the sum over its routes is the airport's traffic. */

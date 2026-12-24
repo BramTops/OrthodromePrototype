@@ -25,7 +25,7 @@ if (process.argv[2] === 'check') {
   process.exit(0);
 }
 
-/** Every passenger is waiting, on board or delivered; the network tables never leave somebody in a wrong queue. */
+/** Every passenger is waiting, on board or delivered; the network tables never leave somebody in a wrong queue; no airport has more planes than gates. */
 function verify(sim: Sim) {
   const s = sim.state;
   let n = s.delivered.total;
@@ -43,6 +43,7 @@ function verify(sim: Sim) {
     n += o.pax.length;
     for (const p of o.pax) if (p.dest === (o.dir ? o.a : o.b) && p.fare > 1e-6) bad('last leg not fully paid');
   }
+  for (const i of s.unlocked) { const g = sim.gates(i); if (g.used > g.total) bad(`${g.used} planes at ${g.total} gates`); }
   if (n !== s.spawned) bad(`${s.spawned} passengers appeared, ${n} accounted for`);
 }
 
@@ -80,6 +81,11 @@ function play(sim: Sim, cc: string, days: number, verbose: boolean) {
       const t = sim.unlockedTypes().filter(x => !sim.canBuyFor(x.id, r.id)).at(-1);
       if (t) { sim.buyPlane(t.id, r.id); sim.flush(); }
     }
+    // 3. One more gate where most planes are holding
+    if (careful) {
+      const i = [...sim.unlocked].sort((x, y) => sim.gates(y).holding - sim.gates(x).holding)[0], cost = sim.gateCost(i);
+      if (sim.gates(i).holding && cost !== null && sim.cash > cost + reserve / 3) sim.addGate(i);
+    }
     if (d % 10 === 0) {
       for (const r of sim.routes) {
         const st = sim.routeStats.get(r.id);
@@ -89,7 +95,7 @@ function play(sim: Sim, cc: string, days: number, verbose: boolean) {
       if (next && !sim.researchCheck(next) && sim.cash > RESEARCH.find(r => r.id === next)!.cost + reserve) sim.research(next);
       else if (d > 60 && country() && sim.cash > sim.countryPrice(country()) + 500_000 && !sim.overflowing().size) { sim.unlockCountry(country()); bought++; }
     }
-    // 3. Shortcut that saves the people waiting now the most kilometres
+    // 4. Shortcut that saves the people waiting now the most kilometres
     if (careful && d % 3 === 0 && sim.cash > reserve) {
       const r = sim.state.routing, n = r.nodes.length;
       const way = (at: number, dest: number) => { const row = r.index.get(dest)! * n + r.index.get(at)!; return Number.isFinite(r.eta[row]) ? r.km[row] : Infinity; };
@@ -107,7 +113,7 @@ function play(sim: Sim, cc: string, days: number, verbose: boolean) {
     if (verbose && (d % 100 === 99 || (d < 100 && d % 20 === 19))) {
       const waiting = [...sim.state.queues.values(), ...sim.state.unrouted.values()].reduce((t, q) => t + q.pax.length, 0);
       console.log(`day ${String(d + 1).padStart(4)} cash ${money(sim.cash).padStart(7)} income ${money(sim.daily.revenue)}/d cost ${money(sim.daily.cost)}/d arrived ${num(sim.state.delivered.rate)}/d waiting ${num(waiting)} `
-        + `load ${(100 * sim.state.measured.pax / Math.max(1, sim.routes.reduce((t, r) => t + 2 * (sim.routeStats.get(r.id)?.capacity ?? 0), 0))).toFixed(0)}% legs/person ${(sim.state.measured.pax / sim.state.delivered.rate).toFixed(1)} rep ${sim.reputation.toFixed(0)} overflow ${sim.overflowing().size} score ${sim.connected}/${sim.unlocked.size} routes ${sim.routes.length} planes ${sim.planes.length} countries ${sim.ownedCountries.size}`);
+        + `load ${(100 * sim.state.measured.pax / Math.max(1, sim.routes.reduce((t, r) => t + 2 * (sim.routeStats.get(r.id)?.capacity ?? 0), 0))).toFixed(0)}% legs/person ${(sim.state.measured.pax / sim.state.delivered.rate).toFixed(1)} rep ${sim.reputation.toFixed(0)} overflow ${sim.overflowing().size} score ${sim.connected}/${sim.unlocked.size} routes ${sim.routes.length} planes ${sim.planes.length} gates ${[...sim.unlocked].reduce((t, i) => t + sim.gates(i).total, 0)} countries ${sim.ownedCountries.size}`);
     }
   }
   if (verbose && sim.over) console.log(`GAME OVER on day ${sim.day.toFixed(0)}`);

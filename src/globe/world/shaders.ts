@@ -2,6 +2,8 @@
 import { MAX_RISE } from './ground';
 
 const f = (x: number) => x.toFixed(6);
+export const PORT_MARGIN = 0.0012; // free strip around airport models, in globe radii: about 8 km, half of it covered by the width of a tree or building
+export const PORT_SPREAD = 1.7; // objects up to this many times the size of the airport make room for the ones that had to move
 
 /** Shared by symbols and baking passes. */
 const COMMON = /* glsl */`
@@ -201,15 +203,32 @@ void main() {
 }`;
 
 /** Merged per-tile trees and buildings: lighting and colours are baked once in World.plant() so the vertex shader is trivial. */
+/** Trees and buildings. Those on an airport model move outwards, those around it make room. Same steps as World.away(). */
 export const PROP_VERT = /* glsl */`
-precision highp float;
+precision highp float; precision highp sampler2D;
+uniform sampler2D uPorts; uniform float uFocal; uniform float uSize;
 attribute vec3 foot; attribute vec3 offset; attribute vec3 color; attribute float rnd;
+attribute vec2 port; attribute vec2 lift; // up to two airports nearby (-1 = none); height difference of the new place, and how far away it is
+vec3 away(vec3 p, float i) {
+  if (i < 0.0) return p;
+  vec4 a = texelFetch(uPorts, ivec2(int(i), 0), 0), f = texelFetch(uPorts, ivec2(int(i), 1), 0), b = texelFetch(uPorts, ivec2(int(i), 2), 0);
+  vec3 up = normalize(a.xyz), z = f.xyz, x = cross(up, z), d = p - a.xyz;
+  float unit = a.w * uSize * -(viewMatrix * vec4(a.xyz, 1.0)).z / uFocal;
+  vec2 q = vec2(dot(d, x), dot(d, z)) - b.xy * unit, h = q / (b.zw * unit + ${f(PORT_MARGIN)});
+  h *= h;
+  float n = max(0.001, sqrt(sqrt(dot(h, h))));
+  if (n >= ${f(PORT_SPREAD)}) return p;
+  q *= sqrt(1.0 + n * n * ${f(1 - 1 / PORT_SPREAD ** 2)}) * (1.0 + 0.2 * rnd * (1.0 - n / ${f(PORT_SPREAD)})) / n - 1.0;
+  return p + x * q.x + z * q.y;
+}
 uniform float uGrow; uniform vec3 uEye;
 varying vec3 vCol;
 void main() {
   float g = smoothstep(0.0, 0.5, uGrow - rnd * 0.5) * smoothstep(0.75, 0.48, length(uEye - foot));
   vCol = color;
-  gl_Position = g <= 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(foot + offset * g, 1.0);
+  vec3 at = away(away(foot, port.y), port.x);
+  if (port.x >= 0.0) at = normalize(at) * (length(foot) + lift.x * min(1.0, distance(at, foot) / lift.y));
+  gl_Position = g <= 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(at + offset * g, 1.0);
 }`;
 export const PROP_FRAG = /* glsl */`
 precision mediump float;
@@ -292,17 +311,6 @@ void main() {
 }`;
 export const SHADOW_FRAG = 'void main() { gl_FragColor = vec4(0.01, 0.03, 0.06, 0.34); }';
 
-/** Soft shadow on the ground around an airport. */
-export const PLOT_SHADOW_VERT = COMMON + SYMBOL_BASE + /* glsl */`
-varying vec2 vEdge;
-void main() {
-  vec3 up = normalize(foot);
-  if (dot(up, uEye) < 0.94) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  vec3 z = normalize(forward - up * dot(forward, up)), x = cross(up, z);
-  vec3 g = foot + (x * position.x + z * position.z - (uSun - up * dot(uSun, up)) * 0.14) * sizeAt(foot);
-  vEdge = uv * 2.0 - 1.0;
-  gl_Position = projectionMatrix * viewMatrix * vec4(g, 1.0);
-}`;
 /** Ribbon on the ground below a route, displaced like the plane shadows; wider and softer where the route is higher. */
 export const ROUTE_SHADOW_VERT = COMMON + /* glsl */`
 attribute vec3 next; attribute float side; uniform float uFocal; varying vec2 vEdge;

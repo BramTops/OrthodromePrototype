@@ -1,6 +1,6 @@
 // Pure game rules shared by the Sim facade and the systems. No state of their own.
 import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance.ts';
-import type { PlaneStats, Queue, Route, SimState, World } from './state.ts';
+import type { PlaneOp, PlaneStats, Queue, Route, SimState, World } from './state.ts';
 import type { Airport } from './types.ts';
 
 export function pairKey(a: number, b: number) { return a < b ? a * 100000 + b : b * 100000 + a; }
@@ -45,7 +45,32 @@ export function planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneSta
 }
 
 const size = (w: World, i: number) => (w.airports[i].large ? 'L' : 'M');
-export function airportCapacity(w: World, s: SimState, i: number): number { return B.capacity[size(w, i)][(s.capLevel.get(i) ?? 1) - 1]; }
+/** Planes that can be at airport i at the same time. */
+export function gates(w: World, s: SimState, i: number): number { return s.gates.get(i) ?? B.gatesStart[size(w, i)]; }
+
+/** Where the current leg of a plane starts and ends. */
+export const origin = (op: PlaneOp) => (op.dir ? op.b : op.a);
+export const goal = (op: PlaneOp) => (op.dir ? op.a : op.b);
+/** The airport where a plane takes a gate: where it stands, or where it is cleared to land. -1 = none. */
+export const gateAt = (op: PlaneOp) => (op.mode === 'hold' ? -1 : op.mode !== 'fly' ? origin(op) : op.cleared ? goal(op) : -1);
+/** Gates of airport i that are taken, and the planes holding for one. */
+export function gateUse(s: SimState, i: number): { used: number; holding: PlaneOp[] } {
+  let used = 0;
+  const holding: PlaneOp[] = [];
+  for (const op of s.planeOps.values()) {
+    if (gateAt(op) === i) used++;
+    else if (op.mode === 'hold' && goal(op) === i) holding.push(op);
+  }
+  return { used, holding };
+}
+/** Whether airport i has a gate for a plane that wants to land: first come, first served, so one gate stays free for every
+ *  plane that has been holding longer (it may still have to finish its round). */
+export function hasGate(w: World, s: SimState, i: number, op?: PlaneOp): boolean {
+  const { used, holding } = gateUse(s, i), since = op?.mode === 'hold' ? op.since! : Infinity;
+  return gates(w, s, i) - used > holding.filter(o => o.since! < since).length;
+}
+/** Share of a leg left at the holding pattern. */
+export function holdShare(km: number): number { return Math.min(B.holdMaxShare, B.holdKm / km); }
 export function queueSoft(w: World, s: SimState, i: number): number { return B.queueSoft[size(w, i)][(s.capLevel.get(i) ?? 1) - 1]; }
 
 /** Some unlocked aircraft can fly a-b: range (with researched tanks) and both runways. */

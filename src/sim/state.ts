@@ -15,8 +15,10 @@ export interface Edge { from: number; to: number; route: number; key: number; km
 export interface Passenger { dest: number; fare: number; queuedAt: number; hops: number }
 /** People waiting at airport `at`, longest first. `joined` = arrivals per day (measured), `over` = overflow clock in days. */
 export interface Queue { at: number; pax: Passenger[]; joined: number; over: number }
-/** A plane on a route: deboards (people from the previous leg) and boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg. */
-export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly'; left: number; dur: number; pax: Passenger[]; revenue: number; load: number }
+/** A plane on a route: deboards (people from the previous leg) and boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg.
+ *  Without a free gate at the end of the leg it flies rounds there first ('hold'). `left` = days left of the mode, `dur` = length of the mode
+ *  (holding: of the whole leg). `cleared` = flying with a gate reserved, `since` = day it started holding. */
+export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly' | 'hold'; left: number; dur: number; cleared?: boolean; since?: number; pax: Passenger[]; revenue: number; load: number }
 /** Measured from actual boardings, per day (exponential average over B.rateDays). */
 export interface Measured { pax: number; revenue: number }
 /** Travel tables between the n open airports; arrays are indexed [target * n + node], both positions in `nodes`. */
@@ -50,7 +52,8 @@ export interface SimState {
   researched: Set<string>;
   ownedCountries: Set<string>;
   unlocked: Set<number>; // open airports; also written by worldGrowth
-  capLevel: Map<number, number>;
+  capLevel: Map<number, number>; // queue level
+  gates: Map<number, number>; // only airports that got extra ones, see rules.gates
   routes: Route[];
   planes: Plane[];
   nextId: number;
@@ -88,7 +91,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
   return {
     seed, rng: seed,
     started: false, day: 0, cash: startCash, era: 1,
-    researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(),
+    researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(), gates: new Map(),
     routes: [], planes: [], nextId: 1,
     opened: new Map(), upcoming: [], growth: 0, mustExpand: false,
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,

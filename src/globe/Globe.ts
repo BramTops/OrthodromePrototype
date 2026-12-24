@@ -4,12 +4,15 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { hasGate, holdShare, goal } from '../sim/rules';
 import type { Sim } from '../sim/sim';
+import type { PlaneOp } from '../sim/state';
+import { HOLD_DAYS } from '../sim/systems/ops';
 import type { Airport, Country } from '../sim/types';
 import { arcColor, type ColorMode } from './colors';
 import { TileLayer } from './tiles';
 import type { WorldAssets } from './world/ground';
-import { airportStep } from './world/models';
+import { airportModel } from './world/models';
 import { World } from './world/World';
 
 export type Selection = { kind: 'airport'; i: number } | { kind: 'route'; id: number } | { kind: 'country'; cc: string } | null;
@@ -39,13 +42,15 @@ export function toLatLon(v: THREE.Vector3): { lat: number; lon: number } {
 }
 
 const ARC_SEGMENTS = 32;
+const LOOP_SEGMENTS = 32, LOOP_R = 0.0022, LOOP_LEN = 0.0045; // holding pattern in globe radii: 14 km turns, 29 km straights
 const SNAP_PX = 34, UNSNAP_PX = 64; // a dragged connection snaps to an airport this close, and lets go again beyond the second distance
 const PULSE_S = 1.4; // airports with a queue over its limit
 const FLIGHT_MS = 1100;
 const PLANE_FRAME_MS = 1000 / 30;
 const FRAME_MARGIN = 48; // px kept free around framed points inside the free area
-const MIN_DIST = 1.18; // closest zoom: about 950 km top to bottom, so a country the size of Germany fits. Also bounds the ground detail needed
-const MAX_TILT = 36 * Math.PI / 180, TILT_FROM = 2.1; // 3D world only: the camera leans back from this distance on, most at MIN_DIST
+const MIN_DIST = 1.06; // manual zoom reaches about 320 km top to bottom looking straight down
+const FRAME_MIN_DIST = 1.18; // keep more context when automatically framing a selection
+const MAX_TILT = 36 * Math.PI / 180, TILT_FROM = 2.1; // 3D world only: full tilt at FRAME_MIN_DIST and closer
 const MODELS_FROM = 1.8, MODELS_FULL = 1.66; // 3D world only: camera distances between which 3D models replace the flat icons
 // Reused scratch objects so per-frame and per-pointermove code does not allocate
 const _c = new THREE.Color(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -91,7 +96,10 @@ function simplifyRing(pts: THREE.Vector3[], tolSq: number): THREE.Vector3[] {
 interface AirportModelEntry { step: number; i: number; color: THREE.Color; strength: number; scale: number }
 interface BorderBucket { mesh: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>; sphere: THREE.Sphere }
 
-interface Arc { id: number; a: number; b: number; pts: THREE.Vector3[]; line: Line2; glow: Line2; edge: Line2 | null; shadow: THREE.Mesh | null; planes: number; trips: number }
+/** Holding pattern on a route, before one of its airports. Its lines share the materials of the route. */
+interface Loop { pts: THREE.Vector3[]; lines: Line2[]; busy: boolean }
+
+interface Arc { id: number; a: number; b: number; pts: THREE.Vector3[]; loops: Loop[]; line: Line2; glow: Line2; edge: Line2 | null; shadow: THREE.Mesh | null; planes: number; trips: number }
 
 export class Globe {
   private renderer: THREE.WebGLRenderer;
@@ -393,7 +401,7 @@ export class Globe {
   /** Radius for things lying on the ground: draped over the 3D terrain, or a fixed height above the smooth satellite globe. */
   private radiusAt(lat: number, lon: number, flat: number) { return this.assets ? 1.0004 + this.assets.riseAt(lat, lon) : flat; }
 
-  private tilt(dist: number) { return this.world ? MAX_TILT * (1 - THREE.MathUtils.smoothstep(dist, MIN_DIST, TILT_FROM)) : 0; }
+  private tilt(dist: number) { return this.world ? MAX_TILT * (1 - THREE.MathUtils.smoothstep(dist, FRAME_MIN_DIST, TILT_FROM)) : 0; }
 
   /** Leans the drawn camera back around the ground point the rig looks at, keeping its distance to that point. */
   private lean() {
@@ -482,7 +490,7 @@ export class Globe {
     const over = sim.overflowing();
     this.alerts = over.size;
     this.planeTypes = new Map(sim.planes.map(p => [p.id, p.type]));
-    const akey = `${stateKey}|${[...sim.capLevel.values()].join('')}|${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
+    const akey = `${stateKey}|${[...sim.state.gates].join(';')}|${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
     const okey = `${stateKey}|${selCountry}`;
     const status = akey !== this.airportKey || okey !== this.overlayKey
       ? new Map(this.countryList.map(c => [c.cc, sim.started ? sim.countryStatus(c.cc) : 'locked'])) : null;
@@ -539,10 +547,11 @@ export class Globe {
         // Announced airports are smaller
         const open = sim.unlocked.has(i) || preview.has(i);
         if (models && s) this.airportModels.push({
-          step: airportStep(sim.airportCapacity(i)), i,
+          step: airportModel(sim.gates(i).total, i), i,
           color: c, strength: c === C_ALERT ? 0.35 : open ? 0 : 0.18, scale: open ? 1 : 0.68,
         });
       });
+      this.world?.setPorts(this.airportModels, this.airportVecs, this.headings, this.airports.length);
       col.needsUpdate = true; size.needsUpdate = true; on.needsUpdate = true;
     }
 
@@ -551,7 +560,7 @@ export class Globe {
     for (const r of sim.routes) {
       alive.add(r.id);
       let arc = this.arcs.get(r.id);
-      if (!arc) { arc = this.makeArc(r.id, r.a, r.b); this.needsRender = true; }
+      if (!arc) { arc = this.makeArc(r.id, r.a, r.b, r.dist); this.needsRender = true; }
       const st = sim.routeStats.get(r.id);
       const cap2 = (st?.capacity ?? 0) * 2;
       const value = !st ? 0 : mode === 'saturation' ? (cap2 ? st.carried / cap2 : 0)
@@ -579,6 +588,7 @@ export class Globe {
       if (arc.edge) this.scene.remove(arc.edge); // shares the geometry of the line
       if (arc.shadow) { this.scene.remove(arc.shadow); arc.shadow.geometry.dispose(); }
       arc.line.geometry.dispose(); arc.glow.geometry.dispose();
+      for (const l of arc.loops) { this.scene.remove(...l.lines); l.lines[0].geometry.dispose(); }
       this.arcs.delete(id);
     }
 
@@ -616,7 +626,23 @@ export class Globe {
     return pts;
   }
 
-  private makeArc(id: number, a: number, b: number): Arc {
+  /** Racetrack that starts and ends on the route, at the holding point before its end (dir 0) or start (dir 1), away from the airport. */
+  private loopPoints(pts: THREE.Vector3[], km: number, dir: 0 | 1): THREE.Vector3[] {
+    const way = dir ? [...pts].reverse() : pts, f = (1 - holdShare(km)) * ARC_SEGMENTS, i = Math.min(ARC_SEGMENTS - 1, Math.floor(f));
+    const fix = way[i].clone().lerp(way[i + 1], f - i), up = fix.clone().normalize();
+    const ahead = way[i + 1].clone().sub(way[i]).projectOnPlane(up).normalize(), right = ahead.clone().cross(up);
+    const scale = Math.min(1, km / 150), r = LOOP_R * scale, len = LOOP_LEN * scale, turn = Math.PI * r, all = 2 * (turn + len);
+    return Array.from({ length: LOOP_SEGMENTS + 1 }, (_, k) => {
+      let s = (k / LOOP_SEGMENTS) * all, x: number, y: number; // x to the right, y ahead
+      if (s < turn) { x = r - r * Math.cos(s / r); y = r * Math.sin(s / r); }
+      else if ((s -= turn) < len) { x = 2 * r; y = -s; }
+      else if ((s -= len) < turn) { x = r + r * Math.cos(s / r); y = -len - r * Math.sin(s / r); }
+      else { x = 0; y = s - turn - len; }
+      return fix.clone().addScaledVector(right, x).addScaledVector(ahead, y);
+    });
+  }
+
+  private makeArc(id: number, a: number, b: number, km: number): Arc {
     const pts = this.arcPoints(this.airportVecs[a], this.airportVecs[b]);
     const flat = pts.flatMap(p => [p.x, p.y, p.z]);
     const res = new THREE.Vector2(this.container.clientWidth, this.container.clientHeight);
@@ -637,7 +663,17 @@ export class Globe {
       shadow = this.world.symbols.routeShadow(pts);
       this.scene.add(edge, shadow);
     }
-    const arc: Arc = { id, a, b, pts, planes: 0, trips: 0, line, glow: mk(16, this.world ? 0.14 : 0.35, true), edge, shadow };
+    const loops = ([0, 1] as const).map((dir): Loop => {
+      const loop = this.loopPoints(pts, km, dir), g = new LineGeometry().setPositions(loop.flatMap(p => [p.x, p.y, p.z]));
+      const lines = [line, ...(edge ? [edge] : [])].map(l => {
+        const m = new Line2(g, l.material);
+        m.renderOrder = l.renderOrder; m.visible = false;
+        this.scene.add(m);
+        return m;
+      });
+      return { pts: loop, lines, busy: false };
+    });
+    const arc: Arc = { id, a, b, pts, loops, planes: 0, trips: 0, line, glow: mk(16, this.world ? 0.14 : 0.35, true), edge, shadow };
     this.arcs.set(id, arc);
     return arc;
   }
@@ -681,7 +717,7 @@ export class Globe {
     right.normalize();
     const up = new THREE.Vector3().crossVectors(dir, right);
     const f = (this.h / 2) / Math.tan((this.camera.fov * Math.PI) / 360); // px per unit at depth 1
-    let dist = MIN_DIST;
+    let dist = FRAME_MIN_DIST;
     for (const p of pts) dist = Math.max(dist, p.dot(dir) + Math.max((Math.abs(p.dot(right)) * f) / hw, (Math.abs(p.dot(up)) * f) / hh));
     // A leaning camera sees the points in perspective: step back until they all fit
     const outside = () => {
@@ -724,16 +760,23 @@ export class Globe {
   }
   /** 0 = flat icons, 1 = 3D models. */
   private nearness(dist: number) { return this.world ? 1 - THREE.MathUtils.smoothstep(dist, MODELS_FULL, MODELS_FROM) : 0; }
+  /**
+   * Size of the airport models relative to AIRPORT_PX, which holds at FRAME_MIN_DIST. An exponent of 1 would follow the zoom exactly.
+   * Closer they grow a little slower, so neighbours move apart; further away they shrink much slower, to stay readable.
+   */
+  private modelScale(dist: number) { return this.world ? ((FRAME_MIN_DIST - 1) / (dist - 1)) ** (dist < FRAME_MIN_DIST ? 0.85 : 0.55) : 1; }
+  /** How much further click and snap distances reach around airports whose models have grown. */
+  private reach() { return Math.max(1, this.modelScale(this.rig.position.length())); }
   private facing(v: THREE.Vector3) { return v.dot(this.camera.position) > 1.0; }
 
   private pickAirport(x: number, y: number): number {
     let best = -1, bd = Infinity;
-    const st = this.sim, near = this.nearness(this.rig.position.length());
+    const st = this.sim, near = this.nearness(this.rig.position.length()), reach = this.reach();
     this.airports.forEach((a, i) => {
       if (this.hidden.has(i) || !this.facing(this.airportVecs[i])) return;
       const s = this.screen(this.airportVecs[i]);
       const d = Math.hypot(s.x - x, s.y - y);
-      const reachPx = 8 * near + (st?.unlocked.has(i) ? 14 : st?.ownedCountries.has(a.cc) ? 10 : 7);
+      const reachPx = (8 * near + (st?.unlocked.has(i) ? 14 : st?.ownedCountries.has(a.cc) ? 10 : 7)) * reach;
       if (d < reachPx && d < bd) { bd = d; best = i; }
     });
     return best;
@@ -783,10 +826,10 @@ export class Globe {
   }
   /** Moves the dragged connection to the pointer, or to the airport it snaps to, and updates its popup. */
   private dragUpdate() {
-    const d = this.drag!, sim = this.sim!;
+    const d = this.drag!, sim = this.sim!, reach = this.reach();
     const away = (i: number) => { const s = this.screen(this.airportVecs[i]); return Math.hypot(s.x - d.x, s.y - d.y); };
-    if (d.to >= 0 && (!this.facing(this.airportVecs[d.to]) || away(d.to) > UNSNAP_PX)) d.to = -1;
-    let best = -1, bd = SNAP_PX;
+    if (d.to >= 0 && (!this.facing(this.airportVecs[d.to]) || away(d.to) > UNSNAP_PX * reach)) d.to = -1;
+    let best = -1, bd = SNAP_PX * reach;
     this.airports.forEach((_, i) => {
       if (i === d.from || !sim.connectable(i) || !this.facing(this.airportVecs[i])) return;
       const px = away(i);
@@ -813,7 +856,7 @@ export class Globe {
     const s = d.to < 0 ? d : this.screen(end), no = ok ? '' : ' no';
     this.snapRing.className = 'globe-snap' + no;
     this.snapRing.style.display = d.to < 0 ? 'none' : 'block';
-    this.snapRing.style.transform = `translate(${s.x}px, ${s.y}px)`;
+    this.snapRing.style.transform = `translate(${s.x}px, ${s.y}px) scale(${reach})`;
     this.tooltip.className = 'globe-tooltip drag' + no;
     this.tooltip.innerHTML = html;
     this.tooltip.style.display = 'block';
@@ -854,6 +897,21 @@ export class Globe {
   }
 
   // ---------- frame ----------
+
+  /** Whether a plane is in its holding pattern `ahead` days after the last sim step, and how far along that or its leg (0..1); null = on the ground. */
+  private whereIs(sim: Sim, op: PlaneOp, km: number, ahead: number): { hold: boolean; along: number } | null {
+    const fix = holdShare(km) * op.dur;
+    let hold = op.mode === 'hold', left = op.left - ahead;
+    if (!hold && op.mode !== 'fly') return null;
+    // Passes the holding point before the next sim step: expect what the sim will decide there
+    if (hold ? left <= 0 : !op.cleared && left < fix) {
+      const over = hold ? left : left - fix;
+      hold = !hasGate(sim.world, sim.state, goal(op), op);
+      left = over + (hold ? HOLD_DAYS : fix);
+    }
+    if (left <= 0) return null; // landed
+    return { hold, along: Math.min(1, Math.max(0, 1 - left / (hold ? HOLD_DAYS : op.dur))) };
+  }
 
   private loop = (now = performance.now()) => {
     this.raf = requestAnimationFrame(this.loop);
@@ -911,26 +969,29 @@ export class Globe {
         const arc = this.arcs.get(r.id);
         if (!arc || !r.planes.length) continue;
         const sel = r.id === this.selectedRoute;
+        for (const l of arc.loops) l.busy = false;
         r.planes.forEach(pid => {
           const op = sim.state.planeOps.get(pid);
-          if (n >= pos.count || !op || op.mode !== 'fly' || op.left <= ahead) return; // only flying planes are shown
-          const along = Math.min(1, Math.max(0, 1 - (op.left - ahead) / op.dur));
-          const t = op.dir ? 1 - along : along;
-          const f = t * ARC_SEGMENTS, i0 = Math.min(ARC_SEGMENTS - 1, Math.floor(f));
-          const p = _v.copy(arc.pts[i0]).lerp(arc.pts[i0 + 1], f - i0);
+          const at = op && this.whereIs(sim, op, r.dist, ahead);
+          if (n >= pos.count || !op || !at) return; // only flying planes are shown
+          const back = !at.hold && op.dir === 1, loop = arc.loops[op.dir], pts = at.hold ? loop.pts : arc.pts;
+          if (at.hold) loop.busy = true;
+          const f = (back ? 1 - at.along : at.along) * (pts.length - 1), i0 = Math.min(pts.length - 2, Math.floor(f));
+          const p = _v.copy(pts[i0]).lerp(pts[i0 + 1], f - i0);
           pos.setXYZ(n, p.x, p.y, p.z);
           // Heading on screen along the direction of travel
-          const s0 = this.screen(arc.pts[i0]), x0 = s0.x, y0 = s0.y, s1 = this.screen(arc.pts[i0 + 1]);
-          const sign = op.dir ? -1 : 1;
+          const s0 = this.screen(pts[i0]), x0 = s0.x, y0 = s0.y, s1 = this.screen(pts[i0 + 1]);
+          const sign = back ? -1 : 1;
           if (models) {
             _v.set(pos.getX(n), pos.getY(n), pos.getZ(n)); // screen() used the scratch vector
-            _w.copy(arc.pts[i0 + 1]).sub(arc.pts[i0]).multiplyScalar(sign);
+            _w.copy(pts[i0 + 1]).sub(pts[i0]).multiplyScalar(sign);
             models[this.planeTypes.get(pid)!]?.add(_v, _w, sel ? C_SEL : C_WHITE, sel ? 0.45 : 0);
           }
           ang.setX(n, Math.atan2(sign * (s1.x - x0), -sign * (s1.y - y0)));
           if (sel) col.setXYZ(n, 1, 0.82, 0.4); else col.setXYZ(n, 1, 1, 1);
           n++;
         });
+        for (const l of arc.loops) for (const m of l.lines) m.visible = l.busy;
       }
       if (models && (n > 0 || this.lastPlanes > 0)) for (const m of Object.values(models)) m.flush();
       this.planeGeo.setDrawRange(0, n);
@@ -944,10 +1005,11 @@ export class Globe {
 
     if (this.viewDirty && this.world) this.world.update(this.camera, this.h, dist);
     this.world?.setTime(now / 1000);
-    const near = this.nearness(dist);
-    // Models also shrink while zooming out, so neighbouring airports stay apart until the icons take over
-    this.world?.symbols.setView(this.airportMat.uniforms.scale.value, near * (1 - 0.5 * THREE.MathUtils.smoothstep(dist, 1.25, MODELS_FULL)));
-    this.alertMat.uniforms.px.value = 54 + 90 * near;
+    const near = this.nearness(dist), size = this.modelScale(dist), grown = Math.max(1, size);
+    // Planes shrink along with the airports but do not grow, so they do not cover the routes and airports
+    this.world?.symbols.setView(this.airportMat.uniforms.scale.value, near * Math.min(1, size));
+    this.world?.setPortSize(this.airportMat.uniforms.scale.value, near * size);
+    this.alertMat.uniforms.px.value = 54 + 90 * near * grown;
     this.alertMat.uniforms.t.value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : (now / 1000 / PULSE_S) % 1;
     this.airportMat.uniforms.show.value = this.planeMat.uniforms.show.value = 1 - near;
     if (this.viewDirty || this.airportModelsDirty) {
@@ -968,7 +1030,7 @@ export class Globe {
           const v = this.airportVecs[e.i];
           _sphere.center.copy(v);
           if (v.dot(this.camera.position) > 0.94 && _frustum.intersectsSphere(_sphere)) {
-            models[e.step].add(v, this.headings[e.i], e.color, e.strength, e.scale);
+            models[e.step].add(v, this.headings[e.i], e.color, e.strength, e.scale * grown);
           }
         }
         models.forEach(m => m.flush());
@@ -981,7 +1043,7 @@ export class Globe {
     if (this.viewDirty) for (const [i, d] of this.labels) {
       const v = this.airportVecs[i];
       let t = '';
-      if (this.facing(v) && dist <= 5.5) { const s = this.screen(v); t = `translate(${s.x + 8 + 32 * near}px, ${s.y - 8}px)`; }
+      if (this.facing(v) && dist <= 5.5) { const s = this.screen(v); t = `translate(${s.x + 8 + 32 * near * grown}px, ${s.y - 8}px)`; }
       if (this.labelPos.get(i) === t) continue;
       this.labelPos.set(i, t);
       d.style.display = t ? 'block' : 'none';

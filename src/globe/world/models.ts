@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const WHITE = '#f4f5f2', METAL = '#c9d0d6', DARK = '#39434d', GLASS = '#2b4a66', TARMAC = '#4b5158', APRON = '#a3a7a6', GRASS = '#7d9a56', ROOF = '#d9dcdb', PAINT = '#f7f7f0';
+const TAXIWAY = '#818889';
+const WHITE = '#f4f5f2', METAL = '#c9d0d6', DARK = '#39434d', GLASS = '#2b4a66', TARMAC = '#4b5158', APRON = '#a3a7a6', ROOF = '#d9dcdb', PAINT = '#f7f7f0';
 
 /** Collects coloured parts. `status` parts take the airport's status colour; `spin` parts turn around the z axis at that centre. */
 class Kit {
@@ -115,79 +116,111 @@ export const planeModels = (): Record<string, PlaneModel> => ({
   arrow: { px: 56, shadow: shadow([[0, 0.52], [0.05, 0.4], [0.05, 0.14], [0.5, -0.2], [0.5, -0.245], [0.2, -0.1], [0.05, -0.1], [0.03, -0.38], [0.18, -0.5], [0.18, -0.535], [0, -0.52]]), shape: jetliner() },
 });
 
-/** Shared by all airports: a raised plot whose rim shows the status colour. */
-function plot(w: number, d: number, ground: string) {
-  const outline = (e: number) => { // rounded rectangle
-    const s = new THREE.Shape(), x = w / 2 + e, y = d / 2 + e, r = 0.07 + e;
-    s.moveTo(-x + r, -y).lineTo(x - r, -y).quadraticCurveTo(x, -y, x, -y + r).lineTo(x, y - r).quadraticCurveTo(x, y, x - r, y)
-      .lineTo(-x + r, y).quadraticCurveTo(-x, y, -x, y - r).lineTo(-x, -y + r).quadraticCurveTo(-x, -y, -x + r, -y);
-    return s;
-  };
-  const slab = (e: number, h: number) => new THREE.ExtrudeGeometry(outline(e), { depth: h, bevelEnabled: false, curveSegments: 2 }).rotateX(-Math.PI / 2);
-  return new Kit().add(slab(0.035, 0.03), WHITE, { status: true }).add(slab(0, 0.036), ground);
+// Pavement and paint are flat, with small depth offsets so crossings stay legible.
+function strip(k: Kit, x: number, z: number, length: number, width: number, angle: number, y: number, color: string) {
+  k.add(new THREE.PlaneGeometry(length, width).rotateX(-Math.PI / 2).rotateY(angle).translate(x, y, z), color);
 }
-const TOP = 0.036; // ground level on the plot
 
-function runway(k: Kit, w: number, z: number) {
-  k.box(w, 0.005, 0.085, 0, TOP, z, TARMAC);
-  for (let i = -1; i <= 1; i++) k.box(w * 0.18, 0.002, 0.01, i * w * 0.28, TOP + 0.005, z, PAINT);
-  for (const s of [1, -1]) k.box(0.032, 0.002, 0.06, s * (w / 2 - 0.032), TOP + 0.005, z, PAINT);
+type Runway = [x: number, z: number, length: number, degrees?: number];
+interface Layout { runways: Runway[]; area: [x: number, z: number, width: number, depth: number] }
+
+function runway(k: Kit, [x, z, len, deg = 0]: Runway, layer: number, [ax, az]: Layout['area']) {
+  const angle = THREE.MathUtils.degToRad(deg), c = Math.cos(angle), s = Math.sin(angle);
+  const put = (along: number, across: number, length: number, width: number, y: number, color: string) =>
+    strip(k, x + along * c + across * s, z - along * s + across * c, length, width, angle, y, color);
+
+  // Parallel taxiway on the terminal side, with exits at both ends and a spur to the apron.
+  const offset = (ax - x) * s + (az - z) * c, taxi = Math.sign(offset) * 0.065;
+  const exit = len / 2 - 0.055, spur = THREE.MathUtils.clamp((ax - x) * c - (az - z) * s, -exit, exit);
+  put(0, taxi, exit * 2 + 0.02, 0.02, 0, TAXIWAY);
+  for (const t of [-exit, exit, 0]) put(t, taxi / 2, 0.02, Math.abs(taxi), 0, TAXIWAY);
+  put(spur, (offset + taxi) / 2, 0.024, Math.abs(offset - taxi), 0, TAXIWAY);
+  put(0, taxi, exit * 2, 0.003, 0.001, '#eab95f');
+
+  const y = 0.003 + layer * 0.002;
+  put(0, 0, len, 0.048, y, TARMAC);
+  for (let i = -4; i <= 4; i++) put(i * len * 0.09, 0, len * 0.047, 0.0045, y + 0.001, PAINT);
+  for (const side of [-1, 1]) {
+    put(0, side * 0.021, len, 0.002, y + 0.001, PAINT);
+    for (const stripe of [-3, -1, 1, 3]) put(side * (len / 2 - 0.024), stripe * 0.0045, 0.026, 0.005, y + 0.001, PAINT);
+  }
 }
 function tower(k: Kit, x: number, z: number, h: number) {
-  k.add(new THREE.CylinderGeometry(0.02, 0.028, h, 6).translate(x, TOP + h / 2, z), WHITE);
-  k.add(new THREE.CylinderGeometry(0.052, 0.034, 0.045, 6).translate(x, TOP + h + 0.022, z), GLASS);
-  k.add(new THREE.CylinderGeometry(0.045, 0.055, 0.014, 6).translate(x, TOP + h + 0.052, z), WHITE, { status: true });
-  k.box(0.006, 0.05, 0.006, x, TOP + h + 0.055, z, DARK);
+  k.add(new THREE.CylinderGeometry(0.02, 0.028, h, 6).translate(x, h / 2, z), WHITE);
+  k.add(new THREE.CylinderGeometry(0.052, 0.034, 0.045, 6).translate(x, h + 0.022, z), GLASS);
+  k.add(new THREE.CylinderGeometry(0.045, 0.055, 0.014, 6).translate(x, h + 0.052, z), WHITE, { status: true });
+  k.box(0.006, 0.05, 0.006, x, h + 0.055, z, DARK);
+  k.box(0.012, 0.012, 0.012, x, h + 0.105, z, '#ed634c');
 }
 function hangar(k: Kit, x: number, z: number, w: number, d: number) { // half-round roof
-  k.add(new THREE.CylinderGeometry(w / 2, w / 2, d, 6, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(x, TOP, z), '#8fa3b0');
-  k.box(w * 0.66, w * 0.3, 0.006, x, TOP, z + d / 2, DARK);
+  k.add(new THREE.CylinderGeometry(w / 2, w / 2, d, 6, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(x, 0, z), '#8fa3b0');
+  k.box(w * 0.66, w * 0.3, 0.006, x, 0, z + d / 2, DARK);
 }
 function terminal(k: Kit, x: number, z: number, w: number, d: number, h: number) {
-  k.box(w, h, d, x, TOP, z, WHITE);
-  k.box(w * 0.97, h * 0.5, 0.006, x, TOP + h * 0.2, z + d / 2, GLASS);
-  k.box(w + 0.02, 0.012, d + 0.025, x, TOP + h, z, ROOF);
+  k.box(w, h, d, x, 0, z, WHITE);
+  k.box(w + 0.004, h * 0.52, d + 0.004, x, h * 0.24, z, GLASS);
+  k.box(w + 0.02, 0.012, d + 0.025, x, h, z, ROOF);
 }
 
-/** Steps by travellers per day, so each capacity upgrade moves an airport one model up (medium: 0-1-2, large: 1-2-3). */
-const STEPS = [1000, 2000, 6000];
-export const airportStep = (capacity: number) => STEPS.filter(c => capacity >= c).length;
-export const AIRPORT_PX = [50, 58, 66, 76]; // width on screen
+/** Each family grows from one to four runways. Preserve the terminal site as new strips open. */
+const LAYOUTS: Layout[][] = [
+  [ // Staggered parallels on either side of the terminal, like LAX.
+    { runways: [[0, 0.19, 0.94]], area: [-0.06, -0.07, 0.62, 0.26] },
+    { runways: [[0, 0.27, 0.94], [-0.06, -0.26, 0.8]], area: [-0.04, 0, 0.67, 0.32] },
+    { runways: [[0, 0.27, 0.94], [-0.06, -0.26, 0.8], [0.07, 0.39, 0.84]], area: [0, 0, 0.72, 0.33] },
+    { runways: [[0, 0.27, 0.94], [-0.06, -0.26, 0.8], [0.07, 0.39, 0.84], [-0.1, -0.38, 0.72]], area: [0, 0, 0.76, 0.34] },
+  ],
+  [ // Intersecting pairs with the terminal in one quadrant, like SFO.
+    { runways: [[0, -0.18, 0.92]], area: [-0.1, 0.08, 0.62, 0.26] },
+    { runways: [[0, -0.2, 0.96], [0.23, -0.04, 0.83, 90]], area: [-0.14, 0.1, 0.53, 0.36] },
+    { runways: [[0, -0.2, 0.96], [0.23, -0.04, 0.83, 90], [0.05, -0.32, 0.86]], area: [-0.15, 0.11, 0.56, 0.39] },
+    { runways: [[0, -0.2, 0.96], [0.23, -0.04, 0.83, 90], [0.05, -0.32, 0.86], [0.35, -0.08, 0.76, 90]], area: [-0.16, 0.11, 0.58, 0.4] },
+  ],
+  [ // Mixed headings inspired by Schiphol, with a diagonal crosswind runway.
+    { runways: [[0, 0.2, 0.93, 12]], area: [-0.09, -0.08, 0.62, 0.24] },
+    { runways: [[0, 0.29, 0.93, 12], [-0.12, -0.29, 0.79, -15]], area: [-0.09, 0.03, 0.58, 0.28] },
+    { runways: [[0, 0.31, 0.93, 12], [-0.12, -0.31, 0.79, -15], [0.32, -0.06, 0.8, 90]], area: [-0.1, 0.025, 0.61, 0.31] },
+    { runways: [[0, 0.31, 0.93, 12], [-0.12, -0.31, 0.79, -15], [0.32, -0.06, 0.8, 90], [0.45, 0.04, 0.69, 90]], area: [-0.1, 0.025, 0.61, 0.31] },
+  ],
+];
+const VARIANTS = LAYOUTS.length;
+/** Index for airportGeometry and AIRPORT_PX; `variety` = any number that belongs to the airport. */
+export const airportModel = (gates: number, variety: number) => (Math.min(gates, MAX_GATES) - 1) * VARIANTS + (variety % VARIANTS);
 
-export function airportModels(): THREE.BufferGeometry[] {
-  // 0: airfield
-  const a = plot(0.92, 0.5, GRASS);
-  runway(a, 0.8, 0.12);
-  a.box(0.3, 0.003, 0.14, -0.06, TOP, 0.01, APRON);
-  hangar(a, -0.27, -0.13, 0.17, 0.15); terminal(a, 0.02, -0.13, 0.22, 0.09, 0.055); tower(a, 0.24, -0.13, 0.1);
-  // 1: regional airport
-  const b = plot(0.94, 0.58, GRASS);
-  runway(b, 0.88, 0.19);
-  b.box(0.76, 0.003, 0.17, 0, TOP, 0.04, APRON);
-  terminal(b, 0.02, -0.13, 0.4, 0.11, 0.075); terminal(b, 0.02, -0.14, 0.16, 0.12, 0.12);
-  tower(b, 0.33, -0.14, 0.19);
-  hangar(b, -0.32, -0.14, 0.16, 0.16);
-  // 2: international airport
-  const c = plot(0.96, 0.68, '#8b9d6c');
-  runway(c, 0.92, 0.26);
-  c.box(0.88, 0.003, 0.3, 0, TOP, 0.03, APRON).box(0.86, 0.004, 0.03, 0, TOP, 0.17, TARMAC);
-  terminal(c, 0, -0.2, 0.6, 0.12, 0.1); terminal(c, 0, -0.22, 0.24, 0.13, 0.15);
-  for (const x of [-0.2, 0.2]) terminal(c, x, -0.05, 0.07, 0.22, 0.06);
-  tower(c, 0.4, -0.18, 0.27);
-  hangar(c, -0.4, -0.22, 0.13, 0.16); hangar(c, -0.4, -0.04, 0.13, 0.12);
-  // 3: hub with two runways
-  const d = plot(1, 0.84, '#93a077');
-  runway(d, 0.96, 0.34); runway(d, 0.96, 0.21);
-  d.box(0.94, 0.003, 0.4, 0, TOP, -0.05, APRON).box(0.9, 0.004, 0.03, 0, TOP, 0.13, TARMAC);
-  terminal(d, 0, -0.3, 0.72, 0.13, 0.13);
-  d.add(new THREE.CylinderGeometry(0.15, 0.15, 0.5, 8, 1, false, -Math.PI / 2, Math.PI).rotateZ(Math.PI / 2).scale(1, 0.62, 0.7).translate(0, TOP + 0.13, -0.3), ROOF); // vaulted hall
-  for (const x of [-0.28, 0, 0.28]) {
-    terminal(d, x, -0.12, 0.06, 0.26, 0.07);
-    d.add(new THREE.CylinderGeometry(0.075, 0.075, 0.075, 8).translate(x, TOP + 0.037, 0.02), WHITE)
-      .add(new THREE.CylinderGeometry(0.077, 0.077, 0.03, 8).translate(x, TOP + 0.042, 0.02), GLASS)
-      .add(new THREE.CylinderGeometry(0.083, 0.083, 0.012, 8).translate(x, TOP + 0.08, 0.02), ROOF);
+/** Hall at the back with piers towards the front: half a pier per gate, so every extra gate shows. */
+function buildings(k: Kit, [x, z, w, d]: Layout['area'], gates: number) {
+  const back = z - d / 2, h = 0.045 + gates * 0.006;
+  strip(k, x, z, w, d, 0, 0.002, APRON);
+  if (gates === 1) { // airfield
+    hangar(k, x - w * 0.33, back + 0.1, 0.17, 0.15); terminal(k, x + w * 0.04, back + 0.08, 0.22, 0.09, 0.055); tower(k, x + w * 0.33, back + 0.08, 0.1);
+    return;
   }
-  tower(d, 0.43, -0.2, 0.36);
-  hangar(d, -0.43, -0.32, 0.12, 0.16); hangar(d, -0.43, -0.13, 0.12, 0.14);
-  return [a, b, c, d].map(k => k.build());
+  const hall = Math.min(w - 0.23, 0.3 + gates * 0.045), depth = Math.min(0.14, d * 0.3), front = back + 0.05 + depth;
+  const piers = Math.min(4, Math.ceil(gates / 2)), room = z + d / 2 - 0.03 - front;
+  terminal(k, x, back + 0.05 + depth / 2, hall, depth, h);
+  if (gates > 6) k.add(new THREE.CylinderGeometry(0.15, 0.15, hall * 0.7, 8, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.36, depth / 0.3).translate(x, h, back + 0.05 + depth / 2), ROOF); // vaulted hall
+  else terminal(k, x, back + 0.05 + depth / 2, hall * 0.4, depth + 0.012, h * 1.5);
+  for (let i = 0; i < piers; i++) {
+    const half = i === piers - 1 && gates % 2 === 1, len = Math.min(0.32, room) * (half ? 0.5 : 0.95);
+    const px = x + (piers > 1 ? (i / (piers - 1) - 0.5) * (hall - 0.08) : 0), end = front + len;
+    terminal(k, px, front + len / 2, 0.055, len, 0.055);
+    if (gates > 4 && !half) k.add(new THREE.CylinderGeometry(0.046, 0.046, 0.07, 8).translate(px, 0.035, end - 0.04), WHITE) // round head
+      .add(new THREE.CylinderGeometry(0.048, 0.048, 0.028, 8).translate(px, 0.04, end - 0.04), GLASS)
+      .add(new THREE.CylinderGeometry(0.051, 0.051, 0.012, 8).translate(px, 0.074, end - 0.04), ROOF);
+  }
+  tower(k, x + w / 2 - 0.045, back + 0.08, 0.1 + gates * 0.019);
+  if (w > 0.55) for (let i = 0; i < Math.min(2, gates - 1, Math.floor(d / 0.16)); i++) hangar(k, x - w / 2 + 0.05, back + 0.09 + i * 0.17, 0.1, 0.14);
+}
+
+const PX = [58, 67, 76, 85, 88, 90, 92, 94]; // width on screen per number of gates at the automatic zoom (see modelScale in Globe.ts); airports there are at least 75 km (about 85 px) apart
+const MAX_GATES = PX.length;
+export const AIRPORT_PX = PX.flatMap(px => LAYOUTS.map(() => px));
+
+/** One runway per gate up to 4; from there on only the buildings grow. */
+export function airportGeometry(step: number) {
+  const family = LAYOUTS[step % VARIANTS], gates = Math.floor(step / VARIANTS) + 1;
+  const layout = family[Math.min(gates, family.length) - 1], k = new Kit();
+  layout.runways.forEach((r, i) => runway(k, r, i, layout.area));
+  buildings(k, layout.area, gates);
+  return k.build();
 }

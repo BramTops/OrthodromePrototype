@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { MAX_RISE, rise, type City, type WorldAssets } from './ground';
 import { noiseVolume } from './noise';
 import { Symbols } from './Symbols';
-import { AIR_FRAG, AIR_VERT, BAKE_CLOUD_FRAG, BAKE_FRAG, BAKE_HEIGHT_FRAG, BAKE_VERT, CLOUD_FRAG, CLOUD_VERT, PROP_FRAG, PROP_VERT, TERRAIN_FRAG, TERRAIN_VERT } from './shaders';
+import { AIR_FRAG, AIR_VERT, BAKE_CLOUD_FRAG, BAKE_FRAG, BAKE_HEIGHT_FRAG, BAKE_VERT, CLOUD_FRAG, CLOUD_VERT, PROP_FRAG, PORT_MARGIN, PORT_SPREAD, PROP_VERT, TERRAIN_FRAG, TERRAIN_VERT } from './shaders';
 
 const DEG = Math.PI / 180;
 const MAX_Z = 3, SPAN0 = 36, PX = 512, HEIGHT_PX = 32, GUTTER = 4; // tile layout of scripts/build_world.py
@@ -16,6 +16,8 @@ const PROP_CELLS = 40; // tree and building raster per finest tile
 const PROP_SCALE = (SPAN0 / 2 ** MAX_Z / 60) * DEG; // keep crisp visual prop size independent of grid spacing
 const PROPS_FROM = 1.62, PROPS_FULL = 1.34; // camera distances between which trees and buildings grow
 const PROP_MAX_DIST = 0.75; // cull distant horizon prop tiles whose trees would be sub-pixel
+const PORT_REACH = 0.03; // airports this close to a tree or building (190 km) can move it
+const PORT_UNITS = [1.6e-4, 2.3e-4]; // globe radii per pixel of an airport model, at the automatic zoom and further out: new places are on land for both
 
 type Uniforms = Record<string, THREE.IUniform>;
 interface Node {
@@ -23,7 +25,10 @@ interface Node {
   centre: THREE.Vector3; reach: number; // bounding sphere on the globe surface
   exists: boolean; state: 'new' | 'loading' | 'ready' | 'failed'; used: number;
   rt: THREE.WebGLRenderTarget | null; heightRT: THREE.WebGLRenderTarget | null; mesh: THREE.Mesh | null; propMesh: THREE.Mesh | null;
+  homes: Float32Array | null; ports: string; // where the trees and buildings stood without airports; the airports they made room for
 }
+/** Airport model as an obstacle for trees and buildings. `x`, `z`: its axes; the rest in widths of the model. */
+export interface Port { i: number; at: THREE.Vector3; x: THREE.Vector3; z: THREE.Vector3; px: number; cx: number; cz: number; hx: number; hz: number }
 
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 const point = (lat: number, lon: number, r = 1) => { // same mapping as toVec in Globe.ts, in degrees
@@ -44,6 +49,8 @@ export class World {
   private gone = false;
   private grid = terrainGrid();
   private propMat: THREE.ShaderMaterial;
+  private ports: Port[] = [];
+  private portTex: THREE.DataTexture | null = null;
   private bakeScene = new THREE.Scene();
   private bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private bakeQuad: THREE.Mesh;
@@ -83,7 +90,7 @@ export class World {
       const keys = new Set([-1, 1].flatMap(i => [-1, 1].map(j => `${Math.floor((90 - c.lat + i * 0.4) / span)}/${Math.floor((c.lon + 180 + j * 0.4) / span)}`)));
       for (const k of keys) this.cities.set(k, [...(this.cities.get(k) ?? []), c]);
     }
-    this.propMat = new THREE.ShaderMaterial({ vertexShader: PROP_VERT, fragmentShader: PROP_FRAG, uniforms: { uEye: this.shared.uEye, uGrow: this.grow } });
+    this.propMat = new THREE.ShaderMaterial({ vertexShader: PROP_VERT, fragmentShader: PROP_FRAG, uniforms: { uEye: this.shared.uEye, uGrow: this.grow, uPorts: { value: null }, uFocal: { value: 1 }, uSize: { value: 0 } } });
 
     this.air = new THREE.Mesh(new THREE.SphereGeometry(1.45, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
@@ -146,6 +153,25 @@ export class World {
   /** Seconds, for drifting clouds and moving water. Only seen when a frame is drawn anyway. */
   setTime(t: number) { this.shared.uTime.value = t; }
 
+  /** Size of the airport models, see Symbols.setView. */
+  setPortSize(focal: number, size: number) { this.propMat.uniforms.uFocal.value = focal; this.propMat.uniforms.uSize.value = size; }
+
+  /** Trees and buildings make room for these airports. `count`: airports in the whole run. */
+  setPorts(list: { i: number; step: number; scale: number }[], at: THREE.Vector3[], headings: THREE.Vector3[], count: number) {
+    this.ports = list.map(({ i, step, scale }) => {
+      const { px, box } = this.symbols.footprints[step], up = at[i].clone().normalize(), z = headings[i];
+      return { i, at: at[i], z, x: up.cross(z), px: px * scale, cx: (box.min.x + box.max.x) / 2, cz: (box.min.z + box.max.z) / 2, hx: (box.max.x - box.min.x) / 2, hz: (box.max.z - box.min.z) / 2 };
+    });
+    if (!this.portTex) {
+      this.portTex = new THREE.DataTexture(new Float32Array(count * 12), count, 3, THREE.RGBAFormat, THREE.FloatType);
+      this.propMat.uniforms.uPorts.value = this.portTex;
+    }
+    const data = this.portTex.image.data as Float32Array;
+    for (const p of this.ports) [[p.at.x, p.at.y, p.at.z, p.px], [p.z.x, p.z.y, p.z.z, 0], [p.cx, p.cz, p.hx, p.hz]].forEach((v, row) => data.set(v, (row * count + p.i) * 4));
+    this.portTex.needsUpdate = true;
+    for (const n of this.live) this.makeRoom(n);
+  }
+
   get pending() { return this.inflight + this.queue.length; }
 
   dispose() {
@@ -154,14 +180,14 @@ export class World {
     this.symbols.dispose();
     for (const n of [...this.live]) this.drop(n);
     for (const m of this.extras) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
-    for (const d of [this.grid, this.propMat, this.bakeQuad.geometry, this.bakeMat, this.bakeHeightMat, this.noiseTex, this.cloudRT]) d.dispose();
+    for (const d of [this.grid, this.propMat, this.bakeQuad.geometry, this.bakeMat, this.bakeHeightMat, this.noiseTex, this.cloudRT, this.portTex]) d?.dispose();
   }
 
   private node(z: number, row: number, col: number, parent: Node | null): Node {
     const s = SPAN0 / 2 ** z, lat = 90 - (row + 0.5) * s, lon = -180 + (col + 0.5) * s, centre = point(lat, lon);
     // The widest corner is the one nearest the equator
     const reach = Math.max(centre.distanceTo(point(lat - s / 2, lon - s / 2)), centre.distanceTo(point(lat + s / 2, lon - s / 2)));
-    return { z, row, col, parent, kids: null, centre, reach, exists: this.assets.tiles[z].has(row * (10 << z) + col), state: 'new', used: 0, rt: null, heightRT: null, mesh: null, propMesh: null };
+    return { z, row, col, parent, kids: null, centre, reach, exists: this.assets.tiles[z].has(row * (10 << z) + col), state: 'new', used: 0, rt: null, heightRT: null, mesh: null, propMesh: null, homes: null, ports: '' };
   }
 
   /** Draws a tile with its own baked textures, or with the matching part of the nearest loaded ancestor. */
@@ -386,11 +412,63 @@ export class World {
     g.setAttribute('offset', new THREE.Float32BufferAttribute(offArr, 3));
     g.setAttribute('color', new THREE.Uint8BufferAttribute(colArr, 3, true));
     g.setAttribute('rnd', new THREE.Float32BufferAttribute(rndArr, 1));
+    g.setAttribute('port', new THREE.Float32BufferAttribute(new Float32Array(vertCount * 2).fill(-1), 2));
+    g.setAttribute('lift', new THREE.Float32BufferAttribute(new Float32Array(vertCount * 2).fill(1), 2));
     g.setIndex(idx);
     const m = new THREE.Mesh(g, this.propMat);
     m.frustumCulled = false; m.visible = false; m.renderOrder = 0.2;
     this.scene.add(m);
     n.propMesh = m;
+    n.homes = new Float32Array(footArr); n.ports = '';
+    this.makeRoom(n);
+  }
+
+  /** Where an object at `p` goes to stay clear of an airport model; `unit` = globe radii per pixel. Same steps as away() in PROP_VERT. */
+  private away(p: THREE.Vector3, a: Port, unit: number, rnd: number) {
+    const w = a.px * unit;
+    _x.copy(p).sub(a.at);
+    const qx = _x.dot(a.x) - a.cx * w, qz = _x.dot(a.z) - a.cz * w;
+    const n = Math.max(0.001, ((qx / (a.hx * w + PORT_MARGIN)) ** 4 + (qz / (a.hz * w + PORT_MARGIN)) ** 4) ** 0.25);
+    if (n >= PORT_SPREAD) return p;
+    const k = Math.sqrt(1 + n * n * (1 - 1 / PORT_SPREAD ** 2)) * (1 + 0.2 * rnd * (1 - n / PORT_SPREAD)) / n - 1;
+    return p.addScaledVector(a.x, qx * k).addScaledVector(a.z, qz * k);
+  }
+
+  /** Links the trees and buildings of a tile to the airports nearby. The shader moves them; those that would end up in water go round the airport to land. */
+  private makeRoom(n: Node) {
+    if (!n.propMesh || !n.homes) return;
+    const ports = this.ports.filter(p => p.at.distanceTo(n.centre) < n.reach + PORT_REACH), key = ports.map(p => `${p.i}:${p.px}`).join();
+    if (key === n.ports) return;
+    n.ports = key;
+    const g = n.propMesh.geometry, homes = n.homes, count = homes.length / 3, rnd = g.getAttribute('rnd').array;
+    const [feet, port, lift] = ['foot', 'port', 'lift'].map(k => { const a = g.getAttribute(k) as THREE.BufferAttribute; a.needsUpdate = true; return a.array as Float32Array; });
+    feet.set(homes); port.fill(-1);
+    const home = new THREE.Vector3(), foot = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3();
+    const ground = (v: THREE.Vector3) => { up.copy(v).normalize(); return [Math.asin(up.y) / DEG, Math.atan2(up.z, -up.x) / DEG - 180] as const; }; // reverse of point()
+    for (let v = 0, end = 0; ports.length && v < count; v = end) {
+      for (end = v + 1; end < count && homes[end * 3] === homes[v * 3] && homes[end * 3 + 1] === homes[v * 3 + 1] && homes[end * 3 + 2] === homes[v * 3 + 2];) end++;
+      home.fromArray(homes, v * 3);
+      const [a, b] = ports.map(q => ({ q, d: q.at.distanceTo(home) })).filter(o => o.d < PORT_REACH).sort((s, t) => s.d - t.d).map(o => o.q);
+      if (!a) continue;
+      const settle = (unit: number) => { p.copy(foot); if (b) this.away(p, b, unit, rnd[v]); return this.away(p, a, unit, rnd[v]); };
+      const dry = () => PORT_UNITS.filter(u => { settle(u); return p.distanceToSquared(foot) < 1e-12 || this.assets.waterAt(...ground(p)) < 0.5; }).length;
+      let best = -1, turn = 0;
+      up.copy(a.at).normalize();
+      const axis = up.clone();
+      // Own direction first, then further and further round the airport, on a random side
+      for (let k = 0; k <= 16 && best < PORT_UNITS.length; k++) {
+        const angle = (k / 16) * Math.PI * ((k + Math.floor(rnd[v] * 97)) % 2 ? 1 : -1);
+        foot.copy(home).sub(a.at).applyAxisAngle(axis, angle).add(a.at);
+        const score = dry();
+        if (score > best) { best = score; turn = angle; }
+      }
+      foot.copy(home).sub(a.at).applyAxisAngle(axis, turn).add(a.at);
+      const stand = this.assets.riseAt(...ground(foot));
+      foot.setLength(home.length() + stand - this.assets.riseAt(...ground(home)));
+      settle(PORT_UNITS[0]);
+      const far = p.distanceTo(foot), rise = far > 1e-6 ? this.assets.riseAt(...ground(p)) - stand : 0;
+      for (let k = v; k < end; k++) { foot.toArray(feet, k * 3); port.set([a.i, b ? b.i : -1], k * 2); lift.set([rise, Math.max(far, 1e-6)], k * 2); }
+    }
   }
 
   private evict() {
@@ -406,7 +484,7 @@ export class World {
     n.rt?.dispose(); n.rt = null;
     n.heightRT?.dispose(); n.heightRT = null;
     n.state = 'new';
-    if (n.propMesh) { this.scene.remove(n.propMesh); n.propMesh.geometry.dispose(); n.propMesh = null; }
+    if (n.propMesh) { this.scene.remove(n.propMesh); n.propMesh.geometry.dispose(); n.propMesh = n.homes = null; }
     if (n.mesh) { this.scene.remove(n.mesh); (n.mesh.material as THREE.Material).dispose(); n.mesh = null; }
   }
 }

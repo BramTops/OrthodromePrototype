@@ -19,16 +19,20 @@ export const B = {
   pressureShare: 0.25, // pressure is full when this share of all queues has sustained overflow
   fareBase: 60, // high fares on purpose (1950s): 1,000 km = $210. Has to cover ~2 legs per person; a bare tree of connections should still lose money
   farePerKm: 0.15,
-  boardingH: 1, // ground time per stop: half to deboard, half to board, one by one (4 real seconds at 1x)
+  boardingH: 2, // ground time per stop: half to deboard, half to board, one by one (8 real seconds at 1x)
   flyingHoursPerDay: 16,
   sellFactor: 0.5,
   countryPriceK: 100_000, // spec had 250K: start cash could not buy any large neighbour
   countryPriceMin: 100_000,
   routeBase: 20_000,
   routePerKm: 50,
-  capacity: { M: [500, 1000, 2000], L: [1500, 3000, 6000] }, // travellers/day; only picks the airport's 3D model, queueSoft is what counts in play
+  gatesStart: { M: 1, L: 2 }, // planes that can be at an airport at the same time
+  gateCost: [100_000, 200_000, 350_000, 550_000, 800_000, 1_100_000, 1_500_000], // price of the 2nd, 3rd, ... gate; the length sets the maximum
+  holdH: 1, // one round of the holding pattern in front of a full airport
+  holdKm: 45, // the holding pattern starts this far before the airport (at most holdMaxShare of the connection)
+  holdMaxShare: 0.4,
   capUpgrade: [200_000, 500_000],
-  queueSoft: { M: [50, 100, 200], L: [100, 200, 400] }, // soft cap per queue (each connection, and the one without a connection), per capacity level; more can wait, but that is overflow
+  queueSoft: { M: [50, 100, 200], L: [100, 200, 400] }, // soft cap per queue (each connection, and the one without a connection), per queue level; more can wait, but that is overflow
   rateDays: 2.5, // time constant of all measured rates (travellers, demand, revenue per day); owner: average of the last 5 days (an exponential average is as smooth as a plain one over twice its time constant)
   repStart: 50,
   overflowGraceDays: 3, // a queue may overflow this long before it costs reputation; the clock runs back at the same speed below the cap
@@ -45,10 +49,10 @@ export interface AircraftType {
 }
 
 export const AIRCRAFT: AircraftType[] = [
-  { id: 'sparrow', name: 'Sparrow 20', seats: 21, speed: 280, range: 1500, runway: 900, costPerKm: 1.3, price: 30_000 },
-  { id: 'heron', name: 'Heron 28', seats: 32, speed: 330, range: 2400, runway: 1200, costPerKm: 1.9, price: 60_000 },
-  { id: 'albatross', name: 'Albatross 60', seats: 60, speed: 480, range: 5500, runway: 1800, costPerKm: 3.6, price: 150_000 },
-  { id: 'arrow', name: 'Arrow 100', seats: 110, speed: 850, range: 7000, runway: 2500, costPerKm: 6.5, price: 480_000, jet: true },
+  { id: 'sparrow', name: 'Sparrow 20', seats: 21, speed: 280, range: 1500, runway: 900, costPerKm: 1.45, price: 30_000 },
+  { id: 'heron', name: 'Heron 28', seats: 32, speed: 330, range: 2400, runway: 1200, costPerKm: 2.1, price: 60_000 },
+  { id: 'albatross', name: 'Albatross 60', seats: 60, speed: 480, range: 5500, runway: 1800, costPerKm: 4.0, price: 150_000 },
+  { id: 'arrow', name: 'Arrow 100', seats: 110, speed: 850, range: 7000, runway: 2500, costPerKm: 7.2, price: 480_000, jet: true },
 ];
 
 export type UpgradeId = 'cabin' | 'tuning' | 'tanks' | 'efficiency';

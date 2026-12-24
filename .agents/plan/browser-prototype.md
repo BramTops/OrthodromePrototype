@@ -74,7 +74,7 @@ Built at the project root. Type-checks, builds, headless sim test runs; verified
 
 - 3D world only. `world/models.ts`: aircraft by type id (a new type in balance.ts needs a model there, otherwise it is not drawn close up); airports in 4 steps by capacity (500 / 1,000-1,500 / 2,000-3,000 / 6,000), so every upgrade changes the model.
 - Rim colour = status (white in service, yellow selected, blue owned country, orange in reach, dark out of reach).
-- Icons take over between camera distance 1.66 and 1.8; before that the models shrink to half size. Planes on the ground stay hidden (earlier owner choice).
+- Icons take over between camera distance 1.66 and 1.8; before that the models shrink to half size. Closer than 1.18 airports grow with the zoom, up to 2.5x (`modelScale`, 2026-12-24). Owner: trees and buildings under an airport move around it, never disappear. Planes on the ground stay hidden (earlier owner choice).
 - Fixed: zooming with the mouse wheel did not always refresh the view (`Globe.moved`).
 
 ## Bottom bar layout (2026-12-22)
@@ -126,3 +126,12 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 - Owner: queues must visibly grow while a plane deboards and shrink while it boards. `ops` has a `deboard` mode; ground time is unchanged (`boardingH`: half deboarding, half boarding), so capacity and costs are too.
 - Airport panel: passengers/day (boarding + getting off) instead of queue and demand, a reserved line per connection for landed planes (on board / seats), top 3 destinations, no related connections. Clicking a connection row opens the connection.
 - Queues over their limit pulse yellow (list rows, map halo) before they turn red.
+
+## Gates and holding pattern (2026-12-24)
+
+- Owner: adding planes to a connection was too easy an answer to demand. Airports have gates; a plane needs a free one shortly before landing (`holdKm`), otherwise it flies full rounds of `holdH`. FIFO: one gate stays reserved for every plane that holds longer.
+- Owner: separate from the queue upgrade, medium starts with 1 gate and large with 2, max 8. `boardingH` doubled to 2.
+- Gate count picks the airport model (`LAYOUTS`: 3 families x 1-4 runways); `B.capacity` is gone.
+- A new or re-spaced plane that would stand at a full airport holds there instead. Buying planes does not move holding ones.
+- Routing, capacity and cost still use the schedule without holding: passengers do not avoid a congested airport, and holding planes cost the same per day.
+- Owner: operating cost per km raised (about +10%), because longer boarding means fewer flights and so lower cost per day. Bot over 20 countries, 250 days: loses 8 instead of 4, but which ones is noisy (12 at exactly +10%). Routing keeps ignoring holding on purpose.

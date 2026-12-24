@@ -3,8 +3,10 @@ import { B, RESEARCH, type UpgradeId } from '../sim/balance';
 import { Sim } from '../sim/sim';
 import type { Plane } from '../sim/state';
 import { money, num } from '../sim/types';
-import { airportBars, airportPaxBar, Bar, FLOOR, levelTone, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
+import { airportBars, airportGatesBar, airportPaxBar, Bar, FLOOR, levelTone, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
 import type { Selection } from '../globe/Globe';
+import { airportModel } from '../globe/world/models';
+import { AirportPreview } from './AirportPreview';
 import { useGame } from './ctx';
 import { airportsDelta } from './dialogs';
 import { AirportIcon, PlaneIcon, RouteIcon } from './icons';
@@ -25,6 +27,7 @@ export function DetailPanel() {
   } else main = <CountryItem cc={sel.cc} />;
   return (
     <div className="panel right glass detail">
+      {sel.kind === 'airport' && <AirportPreview step={airportModel(sim.gates(sel.i).total, sel.i)} />}
       {main}
       {related.length > 0 && <><h4 className="related-head">Related</h4>{related}</>}
     </div>
@@ -59,7 +62,7 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   const { sim, act, setDialog, select } = useGame();
   const a = sim.airports[i];
   const unlocked = sim.unlocked.has(i);
-  const lvl = sim.capLevel.get(i) ?? 1;
+  const lvl = sim.capLevel.get(i) ?? 1, gates = sim.gates(i).total, gateCost = sim.gateCost(i);
   const level = sim.overflowing().get(i), opens = sim.upcoming.find(u => u.i === i)?.day;
   const out = unlocked ? sim.outgoing(i) : [];
   const stranded = sim.stranded(i), soft = sim.queueSoft(i);
@@ -73,7 +76,7 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   );
   return (
     <Item main={main} to={{ kind: 'airport', i }} icon={<AirportIcon />} title={<>{a.iata} <span className="dim">{a.city}</span></>}
-      bars={!unlocked ? undefined : main ? [airportPaxBar(sim, i)] : airportBars(sim, i, level)}>
+      bars={!unlocked ? undefined : main ? [airportPaxBar(sim, i), airportGatesBar(sim, i)] : airportBars(sim, i, level)}>
       {level && <p className={'alarm ' + level}>{level === 'drain' ? 'Overflowing for too long: this costs reputation' : 'A queue is over its limit. This costs reputation if it lasts'}
         {main && '. Add planes to the full connection, or open one that lets people skip it'}.</p>}
       {stranded.n > 0 && (main ? <>
@@ -83,6 +86,8 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
       {main && (unlocked ? (
         <div className="actions">
           <button className="btn primary" onClick={() => setDialog({ kind: 'connection', from: i })}>＋ New connection</button>
+          {gateCost !== null && <button className="btn" title={`Gates ${gates} → ${gates + 1}: planes that can be here at the same time. The others hold in front of the airport until one leaves`}
+            onClick={() => act(() => sim.addGate(i))}>＋ Gate ({gates + 1}) · {money(gateCost)}</button>}
           {lvl < 3 && <button className="btn" title={`Room per queue ${soft} → ${B.queueSoft[a.large ? 'L' : 'M'][lvl]}`}
             onClick={() => act(() => sim.upgradeAirport(i))}>Longer queues (level {lvl + 1}) · {money(B.capUpgrade[lvl - 1])}</button>}
         </div>
@@ -94,15 +99,16 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
           <h4>Connections <span className="dim">people joining / day, queue with room for {num(soft)}</span></h4>
           <div className="demand">
             {out.length ? [...out].sort((x, y) => y.demand - x.demand).map(o => {
-              const d = cur(`c${o.route}.${i}.demand`, o.demand), q = o.queue, planes = sim.landed(o.route, i); // the live queue, so it moves together with the people on the plane
+              const d = cur(`c${o.route}.${i}.demand`, o.demand), q = o.queue, planes = sim.landed(o.route, i), holding = sim.gates(i, o.route).holding; // the live queue, so it moves together with the people on the plane
               return row(o.to, <>
                 <Bar v={d} of={dScale} fmt={v => `${num(v)}/d`} k={`c${o.route}.${i}.demand`} title="People a day joining this queue (transfers included, average of the last 5 days), relative to the other connections" />
                 <Bar v={q} of={soft} fmt={num} k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} />
-                <span className={'gate' + (planes.length ? '' : ' none')}>
+                <span className={'gate' + (planes.length || holding ? '' : ' none')}>
                   <PlaneIcon />
                   {planes.slice(0, 2).map(p => <Bar key={p.id} v={p.load} of={p.seats} fmt={v => `${v}/${p.seats}`} label={p.mode === 'deboard' ? 'Deboarding' : 'Boarding'} title="People on board now / seats" />)}
                   {planes.length > 2 && <span className="dim">+{planes.length - 2}</span>}
-                  {!planes.length && 'No plane here'}
+                  {holding > 0 && <b className="warn" title="Flying rounds in front of the airport until a gate is free">{holding} holding</b>}
+                  {!planes.length && !holding && 'No plane here'}
                 </span>
               </>, { kind: 'route', id: o.route });
             }) : <span className="dim">None yet.</span>}

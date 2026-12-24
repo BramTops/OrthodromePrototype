@@ -1,7 +1,7 @@
-// Planes and airports as 3D models with a fixed size on screen (not to scale). Presentation only.
+// Planes and airports as 3D models, sized in screen pixels (not to scale). Presentation only.
 import * as THREE from 'three';
-import { AIRPORT_PX, airportModels, planeModels } from './models';
-import { PLOT_SHADOW_VERT, ROUTE_SHADOW_VERT, SHADOW_FRAG, SHADOW_VERT, SOFT_SHADOW_FRAG, SYMBOL_FRAG, SYMBOL_VERT } from './shaders';
+import { AIRPORT_PX, airportGeometry, planeModels } from './models';
+import { ROUTE_SHADOW_VERT, SHADOW_FRAG, SHADOW_VERT, SOFT_SHADOW_FRAG, SYMBOL_FRAG, SYMBOL_VERT } from './shaders';
 
 const STRIDE = 11; // position 3, forward 3, tint 3, tint strength, size in px
 
@@ -52,6 +52,7 @@ class Batch {
 export class Symbols {
   readonly planes: Record<string, Batch>;
   readonly airports: Batch[];
+  readonly footprints: { px: number; box: THREE.Box3 }[]; // per airport model
   private group = new THREE.Group();
   private uniforms: Record<string, THREE.IUniform>;
   private routeMat: THREE.ShaderMaterial;
@@ -63,14 +64,10 @@ export class Symbols {
     const dark = new THREE.ShaderMaterial({ vertexShader: SHADOW_VERT, fragmentShader: SHADOW_FRAG, uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.planes = Object.fromEntries(Object.entries(planeModels()).map(([id, m]) =>
       [id, new Batch([{ shape: m.shape, mat: solid, order: 4 }, { shape: m.shadow, mat: dark, order: 3.5 }], m.px)]));
-    const soft = (vertexShader: string) => new THREE.ShaderMaterial({ vertexShader, fragmentShader: SOFT_SHADOW_FRAG, uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    const plotMat = soft(PLOT_SHADOW_VERT);
-    this.routeMat = soft(ROUTE_SHADOW_VERT);
-    this.airports = airportModels().map((shape, i) => {
-      shape.computeBoundingBox();
-      const { min, max } = shape.boundingBox!, shadow = new THREE.PlaneGeometry(max.x - min.x + 0.4, max.z - min.z + 0.4).rotateX(-Math.PI / 2);
-      return new Batch([{ shape, mat: solid, order: 3 }, { shape: shadow, mat: plotMat, order: 1.8 }], AIRPORT_PX[i]);
-    });
+    this.routeMat = new THREE.ShaderMaterial({ vertexShader: ROUTE_SHADOW_VERT, fragmentShader: SOFT_SHADOW_FRAG, uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const shapes = AIRPORT_PX.map((_, i) => airportGeometry(i));
+    this.airports = AIRPORT_PX.map((px, i) => new Batch([{ shape: shapes[i], mat: solid, order: 3 }], px));
+    this.footprints = AIRPORT_PX.map((px, i) => { shapes[i].computeBoundingBox(); return { px, box: shapes[i].boundingBox! }; });
     for (const b of [...Object.values(this.planes), ...this.airports]) this.group.add(...b.meshes);
     scene.add(this.group);
   }

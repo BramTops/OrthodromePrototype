@@ -174,6 +174,10 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .row.check { display: flex; align-items: center; gap: 8px; }
 .row.check .row-main { flex: 1; }
 
+.airport-preview {
+  display: block; width: 100%; max-height: 28vh; object-fit: contain;
+  background: radial-gradient(ellipse, #385461, #1a303f 75%);
+}
 .detail { display: block; overflow-y: auto; }
 .item { padding: 10px 14px; }
 .item.main { padding: 0 14px 14px; }

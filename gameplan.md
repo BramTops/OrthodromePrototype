@@ -87,10 +87,10 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Demand | Two knobs per airport: **spawn speed** (how fast it generates passengers) and **desirability** (how often other airports pick it as a destination), multiplied by a distance decay curve that flattens in later eras. World events can shift either knob independently |
 | Routing & hopping | Choose the path with the earliest expected arrival. Add flight time and estimated waiting time at each stop using queue length, recent throughput and flight frequency. If disconnected, route to the reachable airport geographically closest to the destination and wait there. Choose on spawn and transfer. Reconsider waiting passengers when the network changes, preserving their waiting time |
 | Boarding & deboarding | Everyone deboards first. Final arrivals leave the simulation and transfers join their next queue. Board longest-waiting passengers for the next stop first. A large arrival can briefly overwhelm an outgoing queue |
-| Queues & overflow | One queue per outgoing flight at each airport (plus an unrouted queue for passengers stranded at a frontier airport). Soft cap per queue (upgradable via airport capacity level): queues can exceed their cap into red-zone overflow and passengers wait until resolved — one queue can overflow while other queues at the same airport stay underused |
+| Queues & overflow | One queue per outgoing flight at each airport (plus an unrouted queue for passengers stranded at a frontier airport). Soft cap per queue (upgradable via airport queue level): queues can exceed their cap into red-zone overflow and passengers wait until resolved — one queue can overflow while other queues at the same airport stay underused |
 | Routes | Cost to open grows with distance; assigned planes set frequency. No timetables |
 | Aircraft | Fictional types with realistic seats, range, speed, operating cost and runway need, unlocked by research |
-| Airports | Capacity levels that can be upgraded; a higher level raises the soft cap of each queue at that airport |
+| Airports | Two separate upgrades: queue level (soft cap of each queue) and gates (planes at the airport at the same time: medium starts with 1, large with 2, max 8). One runway per gate up to 4; the gates pick the 3D model. A plane without a free gate flies full rounds in a holding pattern before the airport; first come, first served |
 | Money | Paid on boarding per leg as a proportional slice of the direct origin-destination fare (`remainingFare × legKm / remainingPathKm`, estimating remaining straight-line distance when unconnected — zero detour profit), minus operating costs and take-off/landing fees. Prototype: cash may go negative, which only blocks purchases |
 | Reputation | One company value (0–100). Only sustained overflow drains it. Brief surges are harmless and reputation recovers as sustained overflow clears. Transfers cost journey time only. Neither transfers nor arrivals directly change reputation. Zero ends the run |
 
@@ -333,10 +333,10 @@ Answer two questions: is routing travellers fun, and does the interface work? No
 
 | Type | Seats | Speed | Range | Runway | Cost/km | Price | Unlock |
 |---|---|---|---|---|---|---|---|
-| Sparrow 20 | 21 | 280 km/h | 1,500 km | 900 m | $1.3 | $120K | Start |
-| Heron 28 | 32 | 330 km/h | 2,400 km | 1,200 m | $1.9 | $250K | $300K |
-| Albatross 60 | 60 | 480 km/h | 5,500 km | 1,800 m | $3.6 | $900K | $1.5M, after Heron |
-| Arrow 100 (jet) | 110 | 850 km/h | 7,000 km | 2,500 m | $6.5 | $3M | with jet engine |
+| Sparrow 20 | 21 | 280 km/h | 1,500 km | 900 m | $1.45 | $120K | Start |
+| Heron 28 | 32 | 330 km/h | 2,400 km | 1,200 m | $2.1 | $250K | $300K |
+| Albatross 60 | 60 | 480 km/h | 5,500 km | 1,800 m | $4.0 | $900K | $1.5M, after Heron |
+| Arrow 100 (jet) | 110 | 850 km/h | 7,000 km | 2,500 m | $7.2 | $3M | with jet engine |
 
 Planes stay on their connection and sell for 50%. A new plane includes Extra tanks (+10% price) when the distance needs them.
 

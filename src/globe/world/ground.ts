@@ -12,6 +12,8 @@ export interface WorldAssets {
   cities: City[];
   /** Height of the terrain above the unit sphere, in globe radii. */
   riseAt(lat: number, lon: number): number;
+  /** Share of water around a place, 0..1. */
+  waterAt(lat: number, lon: number): number;
 }
 
 const load = async (file: string) => {
@@ -30,16 +32,18 @@ export async function loadWorld(): Promise<WorldAssets> {
   const ctx = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(bmp, 0, 0);
   bmp.close();
-  const px = ctx.getImageData(0, 0, W, H).data, height = new Float32Array(W * H);
-  for (let i = 0; i < height.length; i++) height[i] = rise(px[i * 4] / 255);
+  const px = ctx.getImageData(0, 0, W, H).data, height = new Float32Array(W * H), water = new Float32Array(W * H);
+  for (let i = 0; i < height.length; i++) { height[i] = rise(px[i * 4] / 255); water[i] = px[i * 4 + 2] / 255; }
+  const sample = (data: Float32Array, lat: number, lon: number) => {
+    const x = ((lon + 180) / 360) * W - 0.5, y = Math.min(H - 1.001, Math.max(0, ((90 - lat) / 180) * H - 0.5));
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const at = (i: number, j: number) => data[j * W + ((i % W) + W) % W];
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
+  };
   return {
     tiles: tiles.map(t => new Set(t)),
     cities: cities.map(([lon, lat, pop]) => ({ lon, lat, pop })),
-    riseAt(lat, lon) {
-      const x = ((lon + 180) / 360) * W - 0.5, y = Math.min(H - 1.001, Math.max(0, ((90 - lat) / 180) * H - 0.5));
-      const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
-      const at = (i: number, j: number) => height[j * W + ((i % W) + W) % W];
-      return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
-    },
+    riseAt: (lat, lon) => sample(height, lat, lon),
+    waterAt: (lat, lon) => sample(water, lat, lon),
   };
 }
