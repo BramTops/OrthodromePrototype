@@ -40,7 +40,7 @@ export function toLatLon(v: THREE.Vector3): { lat: number; lon: number } {
 
 const ARC_SEGMENTS = 32;
 const SNAP_PX = 34, UNSNAP_PX = 64; // a dragged connection snaps to an airport this close, and lets go again beyond the second distance
-const PULSE_S = 1.4; // airports with a queue that costs reputation
+const PULSE_S = 1.4; // airports with a queue over its limit
 const FLIGHT_MS = 1100;
 const PLANE_FRAME_MS = 1000 / 30;
 const FRAME_MARGIN = 48; // px kept free around framed points inside the free area
@@ -151,7 +151,7 @@ export class Globe {
   private snapRing: HTMLDivElement;
   private alertMat: THREE.ShaderMaterial;
   private alertGeo = new THREE.BufferGeometry();
-  private alerts = 0; // airports with a queue that costs reputation
+  private alerts = 0; // airports with a queue over its limit
 
   constructor(private container: HTMLElement, private airports: Airport[], countries: Country[], private cb: GlobeCallbacks,
     private assets: WorldAssets | null, from: THREE.Vector3 | null) {
@@ -297,17 +297,18 @@ export class Globe {
     apts.renderOrder = 3;
     this.scene.add(apts);
 
-    // Pulsing red halo below airports that turn people away. No depth test: the ground would cut off half of it when the camera leans
+    // Pulsing halo below airports with a queue over its limit: yellow (on = 1), or red once it costs reputation (on = 2). No depth test: the ground would cut off half of it when the camera leans
     this.alertGeo.setAttribute('position', this.airportGeo.getAttribute('position'));
     this.alertGeo.setAttribute('on', new THREE.BufferAttribute(new Float32Array(airports.length), 1));
     this.alertMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, depthTest: false, uniforms: { px: { value: 50 }, t: { value: 0 } },
-      vertexShader: `attribute float on; uniform float px; void main(){ gl_PointSize = px;
+      vertexShader: `attribute float on; uniform float px; varying vec3 c; void main(){ gl_PointSize = px;
+        c = on > 1.5 ? vec3(1.0, 0.1, 0.2) : vec3(1.0, 0.82, 0.25);
         gl_Position = on > 0.5 && dot(position, cameraPosition) > 1.0 ? projectionMatrix * modelViewMatrix * vec4(position, 1.0) : vec4(2.0, 2.0, 2.0, 1.0); }`,
-      fragmentShader: `uniform float t; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0;
+      fragmentShader: `uniform float t; varying vec3 c; void main(){ float r = length(gl_PointCoord - 0.5) * 2.0;
         float glow = (1.0 - smoothstep(0.15, 0.75, r)) * (0.5 + 0.4 * cos(t * 6.2832));
         float ring = (1.0 - smoothstep(0.0, 0.1, abs(r - 0.25 - 0.65 * t))) * (1.0 - t);
-        float a = max(glow, ring); if (a < 0.01) discard; gl_FragColor = vec4(1.0, 0.1, 0.2, a); }`,
+        float a = max(glow, ring); if (a < 0.01) discard; gl_FragColor = vec4(c, a); }`,
     });
     const halos = new THREE.Points(this.alertGeo, this.alertMat);
     halos.renderOrder = 2.8;
@@ -479,7 +480,7 @@ export class Globe {
     // Country statuses only change when airports/countries are unlocked or range changes
     const stateKey = `${sim.started}|${[...sim.unlocked].join(',')}|${[...sim.ownedCountries].join(',')}|${sim.reach()}|${[...upcoming].join(',')}`;
     const over = sim.overflowing();
-    this.alerts = [...over.values()].filter(l => l === 'drain').length;
+    this.alerts = over.size;
     this.planeTypes = new Map(sim.planes.map(p => [p.id, p.type]));
     const akey = `${stateKey}|${[...sim.capLevel.values()].join('')}|${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
     const okey = `${stateKey}|${selCountry}`;
@@ -534,7 +535,7 @@ export class Globe {
         const icon = models ? _c.copy(c).convertLinearToSRGB() : c; // the icon shader skips this step, too dark on the 3D world
         col.setXYZ(i, icon.r, icon.g, icon.b);
         size.setX(i, s);
-        on.setX(i, over.get(i) === 'drain' ? 1 : 0);
+        on.setX(i, over.has(i) ? (over.get(i) === 'drain' ? 2 : 1) : 0);
         // Announced airports are smaller
         const open = sim.unlocked.has(i) || preview.has(i);
         if (models && s) this.airportModels.push({
@@ -912,7 +913,7 @@ export class Globe {
         const sel = r.id === this.selectedRoute;
         r.planes.forEach(pid => {
           const op = sim.state.planeOps.get(pid);
-          if (n >= pos.count || !op || op.mode === 'board' || op.left <= ahead) return; // only flying planes are shown
+          if (n >= pos.count || !op || op.mode !== 'fly' || op.left <= ahead) return; // only flying planes are shown
           const along = Math.min(1, Math.max(0, 1 - (op.left - ahead) / op.dur));
           const t = op.dir ? 1 - along : along;
           const f = t * ARC_SEGMENTS, i0 = Math.min(ARC_SEGMENTS - 1, Math.floor(f));

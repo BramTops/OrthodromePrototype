@@ -122,10 +122,12 @@ h4 { font-size: 12px; margin: 12px 0 6px; }
 .stack .loss { margin: 0; line-height: 16px; }
 tr.click { cursor: pointer; }
 tr.active td { background: rgba(76, 201, 240, 0.15); }
-/* Airport turning people away */
+/* Queue over its limit: yellow, or red once it costs reputation */
+tr.alert { --pulse: 255, 60, 90; }
+tr.alert.over { --pulse: 255, 209, 102; }
 tr.alert td { animation: alert 1.4s ease-in-out infinite alternate; }
-@keyframes alert { from { background: rgba(255, 60, 90, 0.14); } to { background: rgba(255, 60, 90, 0.42); } }
-@media (prefers-reduced-motion: reduce) { tr.alert td { animation: none; background: rgba(255, 60, 90, 0.3); } }
+@keyframes alert { from { background: rgba(var(--pulse), 0.14); } to { background: rgba(var(--pulse), 0.42); } }
+@media (prefers-reduced-motion: reduce) { tr.alert td { animation: none; background: rgba(var(--pulse), 0.3); } }
 .alarm { margin: 8px 0 0; padding: 6px 9px; border-radius: 6px; background: rgba(255, 60, 90, 0.2); color: #ffc2cd; font-size: 13px; }
 tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 
@@ -187,6 +189,15 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .drow:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr) auto auto 84px; }
 .drow .pbar { width: 48px; }
 .drow .val { min-width: 42px; }
+/* Second line of a connection, always there so the list does not jump when a plane lands */
+.drow:has(> .gate) { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 2px; }
+.gate { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; height: 18px; font-size: 12px; }
+.gate > .ico { margin: 0; }
+.gate.none { opacity: 0.45; }
+.gate.none > .ico { color: inherit; }
+.gate .rate { flex: 1; min-width: 0; }
+.gate .rate small { min-width: 66px; }
+.gate .pbar { flex: 1; width: auto; min-width: 0; height: 10px; }
 .drow:hover { background: rgba(255, 255, 255, 0.06); }
 
 .modal-bg { position: fixed; inset: 0; padding: 20px 0 78px; z-index: 10; background: rgba(0, 0, 0, 0.35); display: grid; grid-template-rows: 100%; place-items: center; }

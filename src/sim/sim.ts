@@ -114,6 +114,13 @@ export class Sim {
       return { route: r.id, to: dir ? r.a : r.b, queue: q?.pax.length ?? 0, level: q ? this.queueLevel(q) : 'ok' as const, demand: q?.joined ?? 0 };
     });
   }
+  /** Planes of a connection that are on the ground at airport `at`, with the people on board now. */
+  landed(route: number, at: number) {
+    return this.planes.flatMap(p => {
+      const op = p.route === route ? this.state.planeOps.get(p.id) : undefined;
+      return op && op.mode !== 'fly' && (op.dir ? op.b : op.a) === at ? [{ id: p.id, mode: op.mode, load: op.pax.length, seats: R.planeStats(p).seats }] : [];
+    });
+  }
   /** People at airport i whose destination cannot be reached, by destination (most first). */
   stranded(i: number) {
     const q = this.state.unrouted.get(i), by = new Map<number, number>();

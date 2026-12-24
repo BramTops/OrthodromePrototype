@@ -18,9 +18,10 @@ function Modal({ title, children, onClose, wide }: { title: ReactNode; children:
 
 export type Col<T> ={ key: string; label: string; title?: string; value(r: T): number | string; render?(r: T): ReactNode; num?: boolean };
 
+const QUEUE_ALERT = { ok: '', over: ' alert over', drain: ' alert' };
 /** Sortable table. While the pointer is over the rows their order is frozen, so live values cannot move a row away from the cursor. */
-export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, alert, empty }: {
-  rows: T[]; cols: Col<T>[]; initial: string; asc?: boolean; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): boolean; empty?: string;
+export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, alert = () => 'ok', empty }: {
+  rows: T[]; cols: Col<T>[]; initial: string; asc?: boolean; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): 'ok' | 'over' | 'drain' | undefined; empty?: string;
 }) {
   const [sort, setSort] = useState({ key: initial, desc: !asc });
   const [frozen, setFrozen] = useState<(string | number)[] | null>(null);
@@ -43,7 +44,7 @@ export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, 
             {c.label}{sort.key === c.key ? (sort.desc ? ' ↓' : ' ↑') : ''}
           </th>))}</tr></thead>
         <tbody onMouseEnter={() => setFrozen(sorted.map(rowKey))} onMouseLeave={() => setFrozen(null)}>{sorted.map(r => (
-          <tr key={rowKey(r)} className={(onRow ? 'click' : '') + (active?.(r) ? ' active' : '') + (alert?.(r) ? ' alert' : '')} onClick={() => onRow?.(r)}>{cols.map(c => <td key={c.key} className={c.num ? 'num' : ''}>{c.render ? c.render(r) : c.value(r)}</td>)}</tr>
+          <tr key={rowKey(r)} className={(onRow ? 'click' : '') + (active?.(r) ? ' active' : '') + QUEUE_ALERT[alert(r) ?? 'ok']} onClick={() => onRow?.(r)}>{cols.map(c => <td key={c.key} className={c.num ? 'num' : ''}>{c.render ? c.render(r) : c.value(r)}</td>)}</tr>
         ))}</tbody>
       </table>
       {!rows.length && empty && <div className="empty">{empty}</div>}

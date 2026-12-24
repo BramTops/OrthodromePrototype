@@ -120,3 +120,9 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 - Owner: airports stay invisible (map and country card) until announced; country cards and the Expand dialog only give the total.
 - Not built: events, medals (targets undecided), take-off/landing fees (gameplan lists them, owner removed them on 2026-12-16: conflict to settle).
 - Checked in headless Edge: forced country, announcement, connecting ahead, stranded list, dialogs, game over.
+
+## Visible (de)boarding, airport panel (2026-12-24)
+
+- Owner: queues must visibly grow while a plane deboards and shrink while it boards. `ops` has a `deboard` mode; ground time is unchanged (`boardingH`: half deboarding, half boarding), so capacity and costs are too.
+- Airport panel: passengers/day (boarding + getting off) instead of queue and demand, a reserved line per connection for landed planes (on board / seats), top 3 destinations, no related connections. Clicking a connection row opens the connection.
+- Queues over their limit pulse yellow (list rows, map halo) before they turn red.

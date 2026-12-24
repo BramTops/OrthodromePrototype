@@ -3,25 +3,24 @@ import { B, RESEARCH, type UpgradeId } from '../sim/balance';
 import { Sim } from '../sim/sim';
 import type { Plane } from '../sim/state';
 import { money, num } from '../sim/types';
-import { airportBars, Bar, FLOOR, levelTone, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
+import { airportBars, airportPaxBar, Bar, FLOOR, levelTone, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
 import type { Selection } from '../globe/Globe';
 import { useGame } from './ctx';
 import { airportsDelta } from './dialogs';
 import { AirportIcon, PlaneIcon, RouteIcon } from './icons';
 import { cur } from './metrics';
 
-/** Right column: the selected item (with its actions) on top, related items below (stats only; clicking one selects it). */
+/** Right column: the selected item (with its actions) on top; below a connection its two airports (stats only; clicking one selects it). */
 export function DetailPanel() {
   const { sim, sel } = useGame();
   if (!sel) return null;
   let main: ReactNode, related: ReactNode[] = [];
   if (sel.kind === 'airport') {
     main = <AirportItem i={sel.i} main />;
-    related = sim.routes.filter(r => r.a === sel.i || r.b === sel.i).map(r => <RouteItem key={r.id} id={r.id} />);
   } else if (sel.kind === 'route') {
     const r = sim.routes.find(x => x.id === sel.id);
     if (!r) return null;
-    main = <RouteItem id={r.id} main />;
+    main = <RouteItem id={r.id} />;
     related = [<AirportItem key="a" i={r.a} />, <AirportItem key="b" i={r.b} />];
   } else main = <CountryItem cc={sel.cc} />;
   return (
@@ -65,16 +64,16 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   const out = unlocked ? sim.outgoing(i) : [];
   const stranded = sim.stranded(i), soft = sim.queueSoft(i);
   const dests = main && unlocked ? [...sim.unlocked].filter(o => o !== i)
-    .map(o => ({ o, demand: sim.appearing(i, o) })).sort((x, y) => y.demand - x.demand) : [];
+    .map(o => ({ o, demand: sim.appearing(i, o) })).sort((x, y) => y.demand - x.demand).slice(0, 3) : [];
   const dScale = scale([...out.map(o => cur(`c${o.route}.${i}.demand`, o.demand)), ...dests.map(x => x.demand)], FLOOR.destDemand);
-  const row = (o: number, bars: ReactNode) => (
-    <div key={o} className="drow" onClick={() => select({ kind: 'airport', i: o })}>
+  const row = (o: number, bars: ReactNode, to: Selection = { kind: 'airport', i: o }) => (
+    <div key={o} className="drow" onClick={() => select(to)}>
       <span className="row-label">{sim.airports[o].iata} <span className="dim">{sim.airports[o].city}</span></span>{bars}
     </div>
   );
   return (
     <Item main={main} to={{ kind: 'airport', i }} icon={<AirportIcon />} title={<>{a.iata} <span className="dim">{a.city}</span></>}
-      bars={unlocked ? airportBars(sim, i, level) : undefined}>
+      bars={!unlocked ? undefined : main ? [airportPaxBar(sim, i)] : airportBars(sim, i, level)}>
       {level && <p className={'alarm ' + level}>{level === 'drain' ? 'Overflowing for too long: this costs reputation' : 'A queue is over its limit. This costs reputation if it lasts'}
         {main && '. Add planes to the full connection, or open one that lets people skip it'}.</p>}
       {stranded.n > 0 && (main ? <>
@@ -95,15 +94,21 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
           <h4>Connections <span className="dim">people joining / day, queue with room for {num(soft)}</span></h4>
           <div className="demand">
             {out.length ? [...out].sort((x, y) => y.demand - x.demand).map(o => {
-              const d = cur(`c${o.route}.${i}.demand`, o.demand), q = cur(`c${o.route}.${i}.queue`, o.queue);
+              const d = cur(`c${o.route}.${i}.demand`, o.demand), q = o.queue, planes = sim.landed(o.route, i); // the live queue, so it moves together with the people on the plane
               return row(o.to, <>
                 <Bar v={d} of={dScale} fmt={v => `${num(v)}/d`} k={`c${o.route}.${i}.demand`} title="People a day joining this queue (transfers included, average of the last 5 days), relative to the other connections" />
                 <Bar v={q} of={soft} fmt={num} k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} />
-              </>);
+                <span className={'gate' + (planes.length ? '' : ' none')}>
+                  <PlaneIcon />
+                  {planes.slice(0, 2).map(p => <Bar key={p.id} v={p.load} of={p.seats} fmt={v => `${v}/${p.seats}`} label={p.mode === 'deboard' ? 'Deboarding' : 'Boarding'} title="People on board now / seats" />)}
+                  {planes.length > 2 && <span className="dim">+{planes.length - 2}</span>}
+                  {!planes.length && 'No plane here'}
+                </span>
+              </>, { kind: 'route', id: o.route });
             }) : <span className="dim">None yet.</span>}
           </div>
           {dests.length > 0 && <>
-            <h4>Demand per destination <span className="dim">new passengers / day</span></h4>
+            <h4>Demand per destination <span className="dim">top 3, new passengers / day</span></h4>
             <div className="demand">
               {dests.map(x => row(x.o, <Bar v={x.demand} of={dScale} fmt={v => `${num(v)}/d`} title="New passengers a day here who want to go there, connected or not (average of the last 5 days)" />))}
             </div>
@@ -114,31 +119,27 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   );
 }
 
-function RouteItem({ id, main }: { id: number; main?: boolean }) {
+function RouteItem({ id }: { id: number }) {
   const { sim, act, select } = useGame();
   const r = sim.routes.find(x => x.id === id);
   const types = sim.unlockedTypes().map(t => ({ t, why: sim.canBuyFor(t.id, id) }));
   if (!r) return null;
   const A = sim.airports[r.a], Bp = sim.airports[r.b];
   const planes = sim.planes.filter(p => p.route === id);
-  const waits = [r.a, r.b].filter(i => !sim.unlocked.has(i)), loss = main ? sim.previewClose(id) : 0;
+  const waits = [r.a, r.b].filter(i => !sim.unlocked.has(i)), loss = sim.previewClose(id);
   return (
-    <Item main={main} to={{ kind: 'route', id }} icon={<RouteIcon />} title={<>{A.iata} <span className="dim">–</span> {Bp.iata}</>} bars={routeBars(sim, id)}>
-      {main && (
-        <>
-          {waits.length > 0 && <p className="dim">Starts operating when {waits.map(i => sim.airports[i].iata).join(' and ')} opens. Until then it costs nothing.</p>}
-          <h4>Planes <span className="dim">{planes.length}</span></h4>
-          {planes.map(p => <PlaneRow key={p.id} p={p} last={planes.length === 1} loss={loss} />)}
-          <div className="actions">
-            {types.map(({ t, why }) => {
-              const o = sim.offer(t, r.dist, Math.min(A.runway, Bp.runway)), extra = typeof o !== 'string' && o.upgrades.length ? ' with extra tanks' : '';
-              return <button key={t.id} className="btn" disabled={!!why} title={why ?? `${t.seats} seats, ${t.speed} km/h`} onClick={() => act(() => sim.buyPlane(t.id, id))}>
-                Buy {t.name}{extra} · {money(typeof o === 'string' ? t.price : o.price)}</button>;
-            })}
-            <button className="btn danger" title="Sells its planes at 50% of their price" onClick={() => { act(() => sim.closeRoute(id)); select(null, false); }}>Close connection · +{money(planes.reduce((s, p) => s + sim.sellValue(p), 0))}{loss < 0 && <span className="bad"> · {airportsDelta(loss)} connected airports</span>}</button>
-          </div>
-        </>
-      )}
+    <Item main to={{ kind: 'route', id }} icon={<RouteIcon />} title={<>{A.iata} <span className="dim">–</span> {Bp.iata}</>} bars={routeBars(sim, id)}>
+      {waits.length > 0 && <p className="dim">Starts operating when {waits.map(i => sim.airports[i].iata).join(' and ')} opens. Until then it costs nothing.</p>}
+      <h4>Planes <span className="dim">{planes.length}</span></h4>
+      {planes.map(p => <PlaneRow key={p.id} p={p} last={planes.length === 1} loss={loss} />)}
+      <div className="actions">
+        {types.map(({ t, why }) => {
+          const o = sim.offer(t, r.dist, Math.min(A.runway, Bp.runway)), extra = typeof o !== 'string' && o.upgrades.length ? ' with extra tanks' : '';
+          return <button key={t.id} className="btn" disabled={!!why} title={why ?? `${t.seats} seats, ${t.speed} km/h`} onClick={() => act(() => sim.buyPlane(t.id, id))}>
+            Buy {t.name}{extra} · {money(typeof o === 'string' ? t.price : o.price)}</button>;
+        })}
+        <button className="btn danger" title="Sells its planes at 50% of their price" onClick={() => { act(() => sim.closeRoute(id)); select(null, false); }}>Close connection · +{money(planes.reduce((s, p) => s + sim.sellValue(p), 0))}{loss < 0 && <span className="bad"> · {airportsDelta(loss)} connected airports</span>}</button>
+      </div>
     </Item>
   );
 }

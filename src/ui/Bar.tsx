@@ -23,7 +23,7 @@ export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of:
 
 // Bars that compare an entity with others of its kind use at least this scale, so the first route/plane/airport does
 // not start at 100% (arbitrary: about one well-used Sparrow route; tune with balance).
-export const FLOOR = { routePax: 200, routeProfit: 5_000, planeProfit: 3_000, airportDemand: 300, destDemand: 100 };
+export const FLOOR = { routePax: 200, routeProfit: 5_000, planeProfit: 3_000, airportDemand: 300, airportPax: 400, destDemand: 100 };
 
 /** The largest value in a set, but at least `floor`: the 100% mark of a relative bar. */
 export const scale = (values: number[], floor: number) => Math.max(floor, ...values);
@@ -51,6 +51,12 @@ export function airportBars(sim: Sim, i: number, level?: 'over' | 'drain'): Spec
     { id: 'demand', label: 'Demand', v: d, of: scale([...sim.unlocked].map(u => cur(`a${u}.demand`)), FLOOR.airportDemand), fmt: perDay, k: `a${i}.demand`,
       title: `${num(d)} people a day join the queues for your connections (transfers included, average of the last 5 days), relative to your other airports` },
   ];
+}
+
+/** Title-card bar of the selected airport. Every route passenger/day boards or gets off here, so the sum over its routes is the airport's traffic. */
+export function airportPaxBar(sim: Sim, i: number): Spec {
+  return { id: 'pax', label: 'Passengers', v: cur(`a${i}.pax`), of: scale([...sim.unlocked].map(u => cur(`a${u}.pax`)), FLOOR.airportPax), fmt: perDay, k: `a${i}.pax`,
+    title: 'People boarding or getting off here per day (transfers do both; average of the last 5 days), relative to your other airports' };
 }
 
 /** One queue at airport `from`: for a connection, or (without `route`) the people without one. */

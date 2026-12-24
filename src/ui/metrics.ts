@@ -38,9 +38,9 @@ export function sample(sim: Sim, now: number) {
   }
   for (const i of sim.unlocked) {
     const alone = sim.stranded(i).n, soft = sim.queueSoft(i);
-    let q = alone, max = alone ? soft : 0, demand = 0;
+    let q = alone, max = alone ? soft : 0, demand = 0, pax = 0;
     for (const o of sim.outgoing(i)) {
-      q += o.queue; max += soft; demand += o.demand;
+      q += o.queue; max += soft; demand += o.demand; pax += sim.routeResult(o.route).pax;
       push(`c${o.route}.${i}.queue`, now, o.queue);
       push(`c${o.route}.${i}.demand`, now, o.demand);
     }
@@ -48,6 +48,7 @@ export function sample(sim: Sim, now: number) {
     push(`a${i}.queue`, now, q);
     push(`a${i}.max`, now, max);
     push(`a${i}.demand`, now, demand);
+    push(`a${i}.pax`, now, pax);
   }
   for (const p of sim.planes) {
     const m = sim.planeResult(p.id);

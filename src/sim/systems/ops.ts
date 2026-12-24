@@ -1,29 +1,33 @@
-// Planes, every tick. A landing plane first lets everybody off (arrivals leave, transfers queue for their next flight), then
-// boards the longest waiting people for its next stop, spread over B.boardingH, and leaves. Everybody pays for the leg when
-// boarding (the ledger adds it to cash); measured rates feed the UI.
+// Planes, every tick. A landed plane first lets people off one by one (arrivals leave, transfers queue for their next
+// flight), then boards the longest waiting people for its next stop, and leaves. Each takes half of B.boardingH. Everybody
+// pays for the leg when boarding (the ledger adds it to cash); measured rates feed the UI.
 import { B } from '../balance';
 import { deboard, payLeg } from '../passengers';
 import { operates, planeStats, roundTrips } from '../rules';
 import type { SystemDef } from '../scheduler';
 import type { Env, Plane, PlaneOp } from '../state';
 
-const BOARD_DAYS = B.boardingH / 24;
+const GROUND_DAYS = B.boardingH / 24, BOARD_DAYS = GROUND_DAYS / 2, DEBOARD_DAYS = GROUND_DAYS - BOARD_DAYS;
+const MOVING = 0.75; // share of both halves in which people move: the full load stays visible just after landing and before take-off
+/** Share of the people still on board of a deboarding plane. */
+const aboard = (left: number) => Math.min(1, left / (MOVING * DEBOARD_DAYS));
 
 /** Flight time per leg. Planes fly B.flyingHoursPerDay, so the leg is stretched to keep the round trips per day that
  *  capacity, cost and demand are based on (the plane looks slower than its cruise speed, as before). */
-export function legDays(p: Plane, km: number) { return 1 / (2 * roundTrips(planeStats(p).speed, km)) - BOARD_DAYS; }
+export function legDays(p: Plane, km: number) { return 1 / (2 * roundTrips(planeStats(p).speed, km)) - GROUND_DAYS; }
 
-/** Position in a plane's round trip, 0..1: board at a, fly to b, board at b, fly to a. */
+/** Position in a plane's round trip, 0..1: deboard and board at a, fly to b, deboard and board at b, fly to a. */
 function phaseOf(op: PlaneOp, leg: number) {
-  const half = BOARD_DAYS + leg;
-  return (op.dir * half + (op.mode === 'board' ? BOARD_DAYS - op.left : half - op.left)) / (2 * half);
+  const half = GROUND_DAYS + leg, after = op.mode === 'deboard' ? BOARD_DAYS + leg : op.mode === 'board' ? leg : 0;
+  return (op.dir * half + half - after - op.left) / (2 * half);
 }
 function place(op: PlaneOp, leg: number, phase: number) {
-  const half = BOARD_DAYS + leg;
+  const half = GROUND_DAYS + leg;
   let x = (((phase % 1) + 1) % 1) * 2 * half;
   op.dir = x >= half ? 1 : 0;
   x -= op.dir * half;
-  if (x < BOARD_DAYS) { op.mode = 'board'; op.left = BOARD_DAYS - x; op.dur = BOARD_DAYS; }
+  if (x < DEBOARD_DAYS) { op.mode = 'deboard'; op.left = DEBOARD_DAYS - x; op.dur = DEBOARD_DAYS; }
+  else if (x < GROUND_DAYS) { op.mode = 'board'; op.left = GROUND_DAYS - x; op.dur = BOARD_DAYS; }
   else { op.mode = 'fly'; op.left = half - x; op.dur = leg; }
 }
 
@@ -44,14 +48,17 @@ export const ops: SystemDef<Env> = {
     s.measured.pax *= decay; s.measured.revenue *= decay; s.delivered.rate *= decay;
     for (const q of s.queues.values()) q.joined *= decay;
     for (const q of s.unrouted.values()) q.joined *= decay;
-    const land = (op: PlaneOp) => { const pax = op.pax; op.pax = []; deboard(world, s, goal(op), pax); };
+    const empty = (op: PlaneOp) => { const pax = op.pax; op.pax = []; deboard(world, s, op.mode === 'deboard' ? origin(op) : goal(op), pax); };
+    /** `before` = op.left at the start of this step. */
+    const letOff = (op: PlaneOp, before: number) =>
+      deboard(world, s, origin(op), op.pax.splice(0, Math.ceil(op.pax.length * (1 - aboard(op.left) / aboard(before)) - 1e-6)));
     for (const r of s.routes) {
       let m = s.routeOps.get(r.id);
       if (!m) s.routeOps.set(r.id, m = { pax: 0, revenue: 0 });
       m.pax *= decay; m.revenue *= decay;
       if (!operates(s, r)) continue;
       const board = ({ op, seats }: Unit) => {
-        const want = Math.floor(seats * (1 - op.left / BOARD_DAYS) + 1e-6) - op.pax.length;
+        const want = Math.floor(seats * Math.min(1, (1 - op.left / BOARD_DAYS) / MOVING) + 1e-6) - op.pax.length;
         const q = s.queues.get(r.id * 2 + op.dir)!;
         if (want <= 0 || !q.pax.length) return;
         let rev = 0;
@@ -78,7 +85,8 @@ export const ops: SystemDef<Env> = {
       }
       // Fleet on the route changed: space planes of the same speed evenly over their round trip, keeping their order and
       // the first one's position. Planes of different speeds are not spaced against each other (they would drift apart
-      // anyway). People on a plane that is moved to another leg, or back to the gate, are let off where they were going.
+      // anyway). People on a plane that is moved to another leg, or back to the gate, are let off where they were going
+      // (where the plane is when it was already deboarding).
       const roster = r.planes.join();
       if (s.rosters.get(r.id) !== roster) {
         s.rosters.set(r.id, roster);
@@ -90,7 +98,7 @@ export const ops: SystemDef<Env> = {
           order.forEach(({ op, leg }, k) => {
             const next = { ...op };
             place(next, leg, anchor + k / order.length);
-            if (!fresh.has(op) && (next.dir !== op.dir || (op.mode === 'fly' && next.mode === 'board'))) land(op);
+            if (!fresh.has(op) && (next.dir !== op.dir || (next.mode !== op.mode && !(op.mode === 'board' && next.mode === 'fly')))) empty(op);
             Object.assign(op, { dir: next.dir, mode: next.mode, left: next.left, dur: next.dur });
           });
         }
@@ -101,18 +109,20 @@ export const ops: SystemDef<Env> = {
         for (const { op } of units) step = Math.min(step, op.left);
         t += step;
         for (const u of units) {
-          const op = u.op;
+          const op = u.op, before = op.left;
           op.left -= step;
           if (op.left <= 1e-12) op.left = 0;
-          if (op.mode === 'board') {
+          if (op.mode === 'deboard') {
+            letOff(op, before);
+            if (op.left === 0) { op.mode = 'board'; op.left = op.dur = BOARD_DAYS; }
+          } else if (op.mode === 'board') {
             board(u);
             if (op.left > 0) continue;
             op.load = op.pax.length / u.seats;
             op.mode = 'fly'; op.left = op.dur = u.leg;
           } else if (op.left === 0) {
-            land(op);
             op.dir = op.dir ? 0 : 1;
-            op.mode = 'board'; op.left = op.dur = BOARD_DAYS;
+            op.mode = 'deboard'; op.left = op.dur = DEBOARD_DAYS;
           }
         }
       }

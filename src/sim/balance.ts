@@ -19,7 +19,7 @@ export const B = {
   pressureShare: 0.25, // pressure is full when this share of all queues has sustained overflow
   fareBase: 60, // high fares on purpose (1950s): 1,000 km = $210. Has to cover ~2 legs per person; a bare tree of connections should still lose money
   farePerKm: 0.15,
-  boardingH: 1, // ground time per stop: passengers board one by one, then it leaves (8 real seconds at 1x; owner: 4 s, then doubled)
+  boardingH: 1, // ground time per stop: half to deboard, half to board, one by one (8 real seconds at 1x; owner: 4 s, then doubled)
   flyingHoursPerDay: 16,
   sellFactor: 0.5,
   countryPriceK: 100_000, // spec had 250K: start cash could not buy any large neighbour

@@ -15,8 +15,8 @@ export interface Edge { from: number; to: number; route: number; key: number; km
 export interface Passenger { dest: number; fare: number; queuedAt: number; hops: number }
 /** People waiting at airport `at`, longest first. `joined` = arrivals per day (measured), `over` = overflow clock in days. */
 export interface Queue { at: number; pax: Passenger[]; joined: number; over: number }
-/** A plane on a route: boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg. */
-export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'board' | 'fly'; left: number; dur: number; pax: Passenger[]; revenue: number; load: number }
+/** A plane on a route: deboards (people from the previous leg) and boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg. */
+export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly'; left: number; dur: number; pax: Passenger[]; revenue: number; load: number }
 /** Measured from actual boardings, per day (exponential average over B.rateDays). */
 export interface Measured { pax: number; revenue: number }
 /** Travel tables between the n open airports; arrays are indexed [target * n + node], both positions in `nodes`. */
