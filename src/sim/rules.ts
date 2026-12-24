@@ -84,10 +84,12 @@ export function canServe(w: World, types: AircraftType[], tanks: boolean, a: num
 export function unlockedTypes(s: SimState): AircraftType[] {
   return AIRCRAFT.filter(t => t.id === 'sparrow' || RESEARCH.some(r => r.unlocksType === t.id && s.researched.has(r.id)));
 }
-/** Airports of these countries that are neither open nor announced and that an unlocked aircraft can reach from an open one. */
+/** Airports of these countries that are neither open nor announced and that an unlocked aircraft can reach from an open one.
+ *  The first airport of a country is always its main one. */
 export function openable(w: World, s: SimState, countries: Iterable<string>): number[] {
   const types = unlockedTypes(s), tanks = s.researched.has('tanks'), open = [...s.unlocked];
-  return [...countries].flatMap(cc => w.airportsByCountry.get(cc) ?? []).map(a => a.i)
+  const entered = new Set([...open, ...s.upcoming.map(u => u.i)].map(i => w.airports[i].cc));
+  return [...countries].flatMap(cc => (w.airportsByCountry.get(cc) ?? []).slice(0, entered.has(cc) ? undefined : 1)).map(a => a.i)
     .filter(i => !s.unlocked.has(i) && !s.upcoming.some(u => u.i === i) && open.some(o => canServe(w, types, tanks, o, i)));
 }
 /** Countries the player can expand to now. */

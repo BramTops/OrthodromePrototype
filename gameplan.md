@@ -99,6 +99,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 - Start: pick a starting country/region with a small starter cluster (e.g. 3 airports).
 - Airports in a run are at least 200 km apart within a country (closer only to give a start country its first 3) and 75 km apart across borders, so icons stay separate at the closest zoom (about 950 km top to bottom, the size of Germany). Well-known hubs win over their neighbours (Amsterdam over Rotterdam).
 - Players choose countries within range of unlocked aircraft. Early access costs money. When the last airport in owned countries opens, choosing another eligible country is mandatory and free. Routes and aircraft still cost money. If none is eligible, defer the choice until one becomes available. Expansion ends when all countries are owned.
+- The first airport of a country is always its main one: the largest, best-known or capital airport. A country is in range when that airport is.
 - Airports open automatically inside owned countries. Airports are invisible until announced. Preview the location and opening date before demand starts. Only announce airports that unlocked aircraft can serve given range and runway requirements.
 - Schedule the next preview sooner when queues are healthy and later under sustained pressure. Bound the delay so growth cannot stall indefinitely. Keep announced dates fixed.
 - From opening day, gradually raise both outbound spawn rate and inbound desirability to their normal levels. Previewed airports generate and attract no passengers before opening.

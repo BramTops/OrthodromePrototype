@@ -5,6 +5,7 @@ import { B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from '
 import * as R from './rules.ts';
 import { Scheduler } from './scheduler.ts';
 import { createState, type Env, type Plane, type PlaneStats, type Queue, type Route, type SimState, type World } from './state.ts';
+import { bySize } from './subset.ts';
 import { SYSTEMS } from './systems/index.ts';
 import { distanceKm, type WorldData } from './types.ts';
 
@@ -32,7 +33,7 @@ export class Sim {
       if (!this.world.airportsByCountry.has(a.cc)) this.world.airportsByCountry.set(a.cc, []);
       this.world.airportsByCountry.get(a.cc)!.push(a);
     }
-    for (const list of this.world.airportsByCountry.values()) list.sort((x, y) => y.pop - x.pop);
+    for (const list of this.world.airportsByCountry.values()) list.sort(bySize);
     const n = airports.length;
     for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) this.world.dist[i * n + j] = this.world.dist[j * n + i] = distanceKm(airports[i], airports[j]);
     this.state = createState(B.startCash, B.repStart, (opts.seed ?? 1) >>> 0);
@@ -173,7 +174,7 @@ export class Sim {
   }
   routeCost(km: number): number { return Math.round((B.routeBase + B.routePerKm * km) / 1000) * 1000; }
 
-  /** 'available' = one of its airports can be served by an unlocked aircraft from an open airport. */
+  /** 'available' = its main airport can be served by an unlocked aircraft from an open airport. */
   countryStatus(cc: string): CountryStatus {
     if (this.ownedCountries.has(cc)) return 'owned';
     const key = `${this.unlocked.size}|${this.researched.size}|${this.ownedCountries.size}`; // these only ever grow
@@ -196,11 +197,11 @@ export class Sim {
     const types = [Sim.type('sparrow')];
     return [...this.airportsByCountry.keys()].filter(cc => {
       const start = this.startAirports(cc);
-      return start.length === B.startAirports && this.airports.some(b => b.cc !== cc && start.some(a => R.canServe(this.world, types, false, a, b.i)));
+      return start.length === B.startAirports && [...this.airportsByCountry].some(([c, [main]]) => c !== cc && start.some(a => R.canServe(this.world, types, false, a, main.i)));
     });
   }
 
-  /** The airports a start in `cc` gives: its largest one, then the next largest the first aircraft can reach from those. */
+  /** The airports a start in `cc` gives: its main one, then the next largest the first aircraft can reach from those. */
   startAirports(cc: string): number[] {
     const list = this.airportsByCountry.get(cc) ?? [], types = [Sim.type('sparrow')], out: number[] = [];
     while (out.length < B.startAirports) {

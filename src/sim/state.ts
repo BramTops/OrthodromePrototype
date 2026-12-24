@@ -37,7 +37,7 @@ export interface Spawn { rate: number; dest: number[]; cum: number[] }
 export interface World {
   airports: Airport[];
   countries: Map<string, Country>;
-  airportsByCountry: Map<string, Airport[]>;
+  airportsByCountry: Map<string, Airport[]>; // main airport first, then by size
   dist: Float32Array; // km, [a * airports.length + b]
 }
 
