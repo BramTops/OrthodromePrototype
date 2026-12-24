@@ -4,6 +4,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { hasGate, holdShare, goal } from '../sim/rules';
 import type { Sim } from '../sim/sim';
 import type { PlaneOp } from '../sim/state';
@@ -103,6 +106,9 @@ interface Arc { id: number; a: number; b: number; pts: THREE.Vector3[]; loops: L
 
 export class Globe {
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
+  private smaaPass: SMAAPass | null = null;
+  private smaa = false;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private rig: THREE.PerspectiveCamera; // what the player and fly-to move, always looking straight down; the same object as `camera` for satellite images
@@ -164,8 +170,8 @@ export class Globe {
   constructor(private container: HTMLElement, private airports: Airport[], countries: Country[], private cb: GlobeCallbacks,
     private assets: WorldAssets | null, from: THREE.Vector3 | null) {
     this.countryList = countries;
-    // Keep the globe at one pixel per CSS pixel without 4x MSAA so fill-rate and weak GPUs stay fast. HTML labels stay native resolution.
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    // Keep the globe at one pixel per CSS pixel so fill-rate stays fast, with native MSAA for crisp edges. HTML labels stay native resolution.
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
 
@@ -390,6 +396,8 @@ export class Globe {
     this.world?.dispose();
     for (const b of this.borderBuckets) b.mesh.geometry.dispose();
     this.borderMat.dispose();
+    this.smaaPass?.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss(); // switching the map style makes a new context; browsers allow only a few at once
     this.container.innerHTML = '';
@@ -448,6 +456,7 @@ export class Globe {
   private resize = () => {
     const w = this.w = this.container.clientWidth, h = this.h = this.container.clientHeight;
     this.renderer.setSize(w, h);
+    this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     const ins = this.insets();
     this.offX = (ins.left - ins.right) / 2; this.offY = (ins.top - ins.bottom) / 2;
@@ -474,6 +483,22 @@ export class Globe {
   }
 
   // ---------- state sync ----------
+
+  setSmaa(on: boolean) {
+    this.smaa = on;
+    if (on && !this.composer) {
+      // RGBA8 multisampled target matches the already sRGB-encoded shaders and preserves MSAA underneath SMAA.
+      const rt = new THREE.WebGLRenderTarget(this.w, this.h, { samples: 4 });
+      this.composer = new EffectComposer(this.renderer, rt);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.smaaPass = new SMAAPass();
+      this.composer.addPass(this.smaaPass);
+      this.composer.setSize(this.w, this.h);
+      // SMAAPass decodes its lookup PNGs asynchronously; redraw once they are ready when the globe is idle.
+      setTimeout(() => { this.needsRender = true; }, 50);
+    }
+    this.needsRender = true;
+  }
 
   setClock(days: number) { this.clock = days; }
 
@@ -1050,7 +1075,8 @@ export class Globe {
       if (t) d.style.transform = t;
     }
     this.viewDirty = false;
-    this.renderer.render(this.scene, this.camera);
+    if (this.smaa && this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
     if (this.profile) {
       this.profile.draws++;
       this.profile.renderMs += performance.now() - start;

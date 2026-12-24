@@ -97,7 +97,7 @@ export function Notices() {
 }
 
 /** Layers button in the top left corner: opens the route colours and the map style. The legend stays visible next to it. */
-export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; started: boolean }) {
+export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; smaa: boolean; setSmaa(on: boolean): void; started: boolean }) {
   const [open, setOpen] = useState(false);
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   return (
@@ -112,6 +112,8 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
             <div className="seg">{(['saturation', 'profit', 'demand'] as ColorMode[]).map(m => <button key={m} className={p.mode === m ? 'on' : ''} onClick={() => p.setMode(m)}>{cap(m)}</button>)}</div></>}
           <small>Map style</small>
           <div className="seg">{(['world', 'satellite'] as const).map(v => <button key={v} className={p.view === v ? 'on' : ''} onClick={() => p.setView(v)}>{v === 'world' ? '3D world' : 'Satellite'}</button>)}</div>
+          <small>SMAA</small>
+          <div className="seg">{([false, true] as const).map(on => <button key={String(on)} className={p.smaa === on ? 'on' : ''} onClick={() => p.setSmaa(on)}>{on ? 'On' : 'Off'}</button>)}</div>
         </div>
       )}
     </div>

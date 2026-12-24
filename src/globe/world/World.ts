@@ -255,8 +255,9 @@ export class World {
   private bake(n: Node, raw: THREE.Texture): { rt: THREE.WebGLRenderTarget; heightRT: THREE.WebGLRenderTarget } {
     const rt = new THREE.WebGLRenderTarget(PX, PX, {
       depthBuffer: false, stencilBuffer: false,
-      minFilter: THREE.LinearMipmapNearestFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
     });
+    rt.texture.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     const heightRT = new THREE.WebGLRenderTarget(HEIGHT_PX, HEIGHT_PX, {
       depthBuffer: false, stencilBuffer: false,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,

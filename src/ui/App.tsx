@@ -22,6 +22,7 @@ const MAX_TICKS_PER_FRAME = 64; // catch-up cap so a slow frame cannot snowball;
 const UI_REFRESH_MS = 200; // React panels re-render at most this often from sim ticks (player actions refresh at once)
 
 const VIEW_KEY = 'orthodrome.mapView';
+const SMAA_KEY = 'orthodrome.smaa';
 const AUTOSAVE_MS = 30_000; // also saved whenever the tab is hidden, reloaded or closed
 
 export function App() {
@@ -114,6 +115,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
   const [speed, setSpeed] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const [view, setView] = useState<MapView>(() => (localStorage.getItem(VIEW_KEY) === 'satellite' ? 'satellite' : 'world'));
+  const [smaa, setSmaa] = useState(() => localStorage.getItem(SMAA_KEY) === '1');
   const [assets, setAssets] = useState<WorldAssets | null>(null); // 3D world data, loaded once when first needed
   const viewpoint = useRef<Globe['viewpoint'] | null>(null);
   const ready = view === 'satellite' || !!assets;
@@ -124,6 +126,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
 
   const select = useCallback((s: Selection) => setSel(s), []);
   const changeView = useCallback((v: MapView) => { localStorage.setItem(VIEW_KEY, v); setView(v); }, []);
+  const changeSmaa = useCallback((on: boolean) => { localStorage.setItem(SMAA_KEY, on ? '1' : '0'); setSmaa(on); }, []);
   useEffect(() => {
     if (ready) return;
     loadWorld().then(setAssets, () => { setView('satellite'); setToast('3D world data not found, showing satellite images'); });
@@ -199,6 +202,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
     // `assets` arrives together with `ready` and must not rebuild the satellite globe
   }, [sim, select, view, ready]);
 
+  useEffect(() => { globe.current?.setSmaa(smaa); }, [sim, smaa, view, ready]);
   useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, view, ready]);
   // Camera follows the selection (nothing selected = all unlocked airports). Runs after commit so the open detail panel is measurable.
   useEffect(() => { globe.current?.frameSelection(sel); }, [sel, sim.started, ready]);
@@ -252,7 +256,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
   return (
     <SimCtx.Provider value={ctx}>
       <div className="globe" ref={globeEl} />
-      <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} started={sim.started} />
+      <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} smaa={smaa} setSmaa={changeSmaa} started={sim.started} />
       <output hidden ref={perf} className="perf" aria-live="off" />
       {sim.started ? (
         <div className="hud">
