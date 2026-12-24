@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
 import { Sim } from '../sim/sim';
 import type { Plane } from '../sim/state';
@@ -120,9 +120,8 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
 }
 
 function RouteItem({ id }: { id: number }) {
-  const { sim, act, select } = useGame();
+  const { sim } = useGame();
   const r = sim.routes.find(x => x.id === id);
-  const types = sim.unlockedTypes().map(t => ({ t, why: sim.canBuyFor(t.id, id) }));
   if (!r) return null;
   const A = sim.airports[r.a], Bp = sim.airports[r.b];
   const planes = sim.planes.filter(p => p.route === id);
@@ -130,17 +129,43 @@ function RouteItem({ id }: { id: number }) {
   return (
     <Item main to={{ kind: 'route', id }} icon={<RouteIcon />} title={<>{A.iata} <span className="dim">–</span> {Bp.iata}</>} bars={routeBars(sim, id)}>
       {waits.length > 0 && <p className="dim">Starts operating when {waits.map(i => sim.airports[i].iata).join(' and ')} opens. Until then it costs nothing.</p>}
-      <h4>Planes <span className="dim">{planes.length}</span></h4>
+      <h4>Planes <span className="dim">{planes.length}{planes.length === 1 && ' · selling the last one closes the connection'}</span></h4>
       {planes.map(p => <PlaneRow key={p.id} p={p} last={planes.length === 1} loss={loss} />)}
-      <div className="actions">
-        {types.map(({ t, why }) => {
-          const o = sim.offer(t, r.dist, Math.min(A.runway, Bp.runway)), extra = typeof o !== 'string' && o.upgrades.length ? ' with extra tanks' : '';
-          return <button key={t.id} className="btn" disabled={!!why} title={why ?? `${t.seats} seats, ${t.speed} km/h`} onClick={() => act(() => sim.buyPlane(t.id, id))}>
-            Buy {t.name}{extra} · {money(typeof o === 'string' ? t.price : o.price)}</button>;
-        })}
-        <button className="btn danger" title="Sells its planes at 50% of their price" onClick={() => { act(() => sim.closeRoute(id)); select(null, false); }}>Close connection · +{money(planes.reduce((s, p) => s + sim.sellValue(p), 0))}{loss < 0 && <span className="bad"> · {airportsDelta(loss)} connected airports</span>}</button>
-      </div>
+      <BuyRow key={id} id={id} />
     </Item>
+  );
+}
+
+/** Placeholder for the next plane, as large as a PlaneRow: the newest type that can fly here, or another one from the dropdown. */
+function BuyRow({ id }: { id: number }) {
+  const { sim, act } = useGame();
+  const [pick, setPick] = useState('');
+  const r = sim.routes.find(x => x.id === id)!;
+  const runway = Math.min(sim.airports[r.a].runway, sim.airports[r.b].runway);
+  const types = sim.unlockedTypes(), offers = types.map(t => ({ t, o: sim.offer(t, r.dist, runway) })).reverse();
+  const { t, o } = offers.find(x => x.t.id === pick) ?? offers.find(x => typeof x.o !== 'string') ?? offers[0];
+  const why = sim.canBuyFor(t.id, id), included = typeof o === 'string' ? [] : o.upgrades;
+  const upgrades = RESEARCH.filter(u => u.upgrade && sim.researched.has(u.id));
+  return (
+    <div className="plane new">
+      <div className="row-main">
+        <span className="row-label"><PlaneIcon />
+          <select className="btn small" aria-label="Plane to buy" value={t.id} onChange={e => setPick(e.target.value)}>
+            {offers.map(x => <option key={x.t.id} value={x.t.id} disabled={typeof x.o === 'string'}>{x.t.name}{typeof x.o === 'string' ? ` · ${x.o}` : ''}</option>)}
+          </select>
+        </span>
+        <button className="btn small primary" disabled={!!why} title={why ?? 'Adds this plane to the connection'} onClick={() => act(() => sim.buyPlane(t.id, id))}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
+      </div>
+      <div className="card-bars">
+        <Bar label="Seats" v={t.seats} of={Math.max(...types.map(x => x.seats))} fmt={num} title="Relative to your other plane types" />
+        <Bar label="Speed" v={t.speed} of={Math.max(...types.map(x => x.speed))} fmt={v => `${num(v)} km/h`} title="Relative to your other plane types" />
+      </div>
+      {upgrades.length > 0 && (
+        <div className="chips">{upgrades.map(u => included.includes(u.upgrade!)
+          ? <span key={u.id} className="chip on" title="Included: needed for this distance">{u.name}</span>
+          : <button key={u.id} className="chip" disabled title="Available once bought">+ {u.name} {money(sim.upgradeCost({ type: t.id }))}</button>)}</div>
+      )}
+    </div>
   );
 }
 
@@ -148,12 +173,16 @@ function RouteItem({ id }: { id: number }) {
 function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) {
   const { sim, act, select } = useGame();
   const upgrades = RESEARCH.filter(u => u.upgrade && sim.researched.has(u.id));
+  const next = sim.replacement(p), lost = upgrades.filter(u => p.upgrades.includes(u.upgrade!) && !next?.upgrades.includes(u.upgrade!));
   return (
     <div className="plane">
       <div className="row-main">
         <span className="row-label"><PlaneIcon />{Sim.type(p.type).name} <span className="dim">#{p.id}</span></span>
+        {next && <button className="btn small" disabled={sim.cash < next.price}
+          title={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. Price of the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
+          onClick={() => act(() => sim.replacePlane(p.id))}>Upgrade · {money(next.price)}</button>}
         <button className="btn small danger" title={last ? `Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : '50% of its price'}
-          onClick={() => { act(() => sim.sellPlane(p.id)); if (last) select(null, false); }}>Sell{last ? ' and close' : ''} · +{money(sim.sellValue(p))}</button>
+          onClick={() => { act(() => sim.sellPlane(p.id)); if (last) select(null, false); }}>Sell · +{money(sim.sellValue(p))}</button>
       </div>
       <div className="card-bars">{planeBars(sim, p).map(b => <SpecBar key={b.id} s={b} />)}</div>
       {upgrades.length > 0 && (

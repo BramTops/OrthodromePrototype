@@ -337,6 +337,22 @@ export class Sim {
     this.state.planes = this.planes.filter(x => x.id !== planeId);
     this.state.cash += this.sellValue(p); this.changed('fleet'); return null;
   }
+  /** The newest unlocked type above the plane's own that can fly its connection. `price` = new plane minus the sale of this one. */
+  replacement(p: Plane): Offer | null {
+    const r = this.routes.find(x => x.id === p.route)!, types = this.unlockedTypes();
+    const o = types.slice(types.findIndex(t => t.id === p.type) + 1).map(t => this.offer(t, r.dist, this.runway(r.a, r.b))).filter(x => typeof x !== 'string').at(-1);
+    return o ? { ...o, price: o.price - this.sellValue(p) } : null;
+  }
+  /** Swaps the plane for its replacement on the spot. The id stays, so position, direction and passengers do too. */
+  replacePlane(planeId: number): Result {
+    const p = this.planes.find(x => x.id === planeId); if (!p) return 'Not found';
+    const o = this.replacement(p); if (!o) return 'No newer plane';
+    const e = this.spend(o.price); if (e) return e;
+    const seats = this.planeStats(p).seats, op = this.state.planeOps.get(planeId);
+    p.type = o.type.id; p.upgrades = o.upgrades;
+    if (op) op.load *= seats / this.planeStats(p).seats; // same people, other number of seats
+    this.changed('fleet'); return null;
+  }
   research(id: string): Result {
     const c = this.researchCheck(id); if (c) return c;
     const r = RESEARCH.find(x => x.id === id)!;
@@ -344,7 +360,7 @@ export class Sim {
     if (r.era) this.state.era = Math.max(this.state.era, r.era);
     this.changed('market'); return null;
   }
-  upgradeCost(p: Plane): number { return Sim.type(p.type).price * B.upgradeApplyFactor; }
+  upgradeCost(p: { type: string }): number { return Sim.type(p.type).price * B.upgradeApplyFactor; }
   applyUpgrade(planeId: number, u: UpgradeId): Result {
     const p = this.planes.find(x => x.id === planeId); if (!p) return 'Not found';
     if (!this.researched.has(u)) return 'Not researched';

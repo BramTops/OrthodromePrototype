@@ -47,7 +47,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Ratings | Values show as a live bar, relative to the available others of the same type, with marks for the lowest and highest value of the last 3 minutes. Reputation is a bar too |
 | Events | Random events change play. They are warned ahead, then hit |
 | Crowding | Each outgoing connection has its own queue per airport (plus an unrouted queue for passengers waiting on an unconnected destination). A queue can overflow its soft cap — e.g. when a large plane lands and deboards transfers — while other queues at the same airport remain underused |
-| Planes | A plane belongs to its connection (no hangar, no moving). A connection has one or more planes, mixed types allowed. A plane sells for 50% of its price; selling the last one closes the connection |
+| Planes | A plane belongs to its connection (no hangar, no moving). A connection has one or more planes, mixed types allowed. A plane sells for 50% of its price; selling the last one closes the connection. Upgrading swaps a plane on the spot for the newest type that can fly there, for the price of the new plane minus the sale of the old one; position, direction and passengers stay |
 | New connection | Drag from an own airport to another; it snaps to airports and shows the total cost. Comes with the cheapest unlocked plane that can fly it |
 | Rivals | Optional, later. None in the prototype |
 | Engine | Unreal Engine 5.9 |

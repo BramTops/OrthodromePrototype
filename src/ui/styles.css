@@ -164,6 +164,12 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .loss { margin-right: 6px; font-size: 12px; font-weight: 600; color: var(--bad); border: 1px solid var(--bad); border-radius: 4px; padding: 0 4px; vertical-align: middle; }
 .plane { padding: 8px 0; border-top: 1px solid var(--line); }
 .plane .chips { margin-top: 6px; }
+.plane .row-main { height: 26px; } /* same with a dropdown (.new) as with a name */
+.plane.new { margin: 0 -8px; padding: 8px; border-top-color: transparent; border-radius: 8px; outline: 1px dashed rgba(255, 255, 255, 0.25); outline-offset: -1px; }
+.plane.new .pbar i { background: #465365; }
+.plane.new .val, .plane.new select, .plane.new .ico { color: #8391a3; }
+.plane.new small { color: #8391a3; }
+.chip:disabled { opacity: 0.45; cursor: default; }
 .types { flex: none; }
 .row.check { display: flex; align-items: center; gap: 8px; }
 .row.check .row-main { flex: 1; }

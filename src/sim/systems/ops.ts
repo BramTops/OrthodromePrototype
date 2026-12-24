@@ -73,8 +73,10 @@ export const ops: SystemDef<Env> = {
       for (const id of r.planes) {
         const p = planes.get(id)!, st = planeStats(p), leg = legDays(p, r.dist);
         let op = s.planeOps.get(id);
-        if (op) phase.set(op, phaseOf(op, leg));
-        else {
+        if (op) {
+          if (op.mode === 'fly' && op.dur !== leg) { op.left *= leg / op.dur; op.dur = leg; } // new speed in mid-air: same place on the way
+          phase.set(op, phaseOf(op, leg));
+        } else {
           op = { route: r.id, a: r.a, b: r.b, dir: 0, mode: 'board', left: BOARD_DAYS, dur: BOARD_DAYS, pax: [], revenue: 0, load: 0 };
           s.planeOps.set(id, op);
           fresh.add(op);
