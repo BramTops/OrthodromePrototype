@@ -3,6 +3,7 @@ import { Globe, type Selection } from '../globe/Globe';
 import type { ColorMode } from '../globe/colors';
 import { loadWorld, type WorldAssets } from '../globe/world/ground';
 import { serialize } from '../sim/save';
+import { allQueues } from '../sim/rules';
 import { Sim } from '../sim/sim';
 import { pickAirports } from '../sim/subset';
 import { money, num, type WorldData } from '../sim/types';
@@ -13,11 +14,11 @@ import { sample, SAMPLE_MS } from './metrics';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
 
-/** Pacing: at 1x one game hour passes per 8 real seconds (a ~150 km Sparrow round trip takes ~30 s). The sim advances in
- *  fixed steps of 1/8 game hour (1 real second at 1x), fine enough for queues to drain visibly during boarding. */
-const GAME_HOURS_PER_SEC = 1 / 8;
+/** Pacing: at 1x one game hour passes per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). The sim advances in
+ *  fixed steps of 1/8 game hour (half a real second at 1x), fine enough for queues to drain visibly during boarding. */
+const GAME_HOURS_PER_SEC = 1 / 4;
 const STEP_HOURS = 1 / 8;
-const MAX_TICKS_PER_FRAME = 64; // catch-up cap so a slow frame cannot snowball; 240x needs 240 ticks/s, a 0.25 s frame at 240x needs 60
+const MAX_TICKS_PER_FRAME = 64; // catch-up cap so a slow frame cannot snowball; 60x needs 120 ticks/s, a 0.25 s frame at 60x needs 30
 const UI_REFRESH_MS = 200; // React panels re-render at most this often from sim ticks (player actions refresh at once)
 
 const VIEW_KEY = 'orthodrome.mapView';
@@ -70,6 +71,24 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
   };
 }
 
+interface Seen { airports: number; alarms: Map<number, 'over' | 'drain'> }
+/** Whether something happened since the last call that puts the game back to 1x: a new airport, an airport that starts to
+ *  overflow or to cost reputation, or a country to pick. */
+function needsAttention(sim: Sim, seen: Seen): boolean {
+  const airports = sim.unlocked.size + sim.upcoming.length, levels = sim.overflowing(); // opening an announced airport keeps the sum
+  let news = sim.mustExpand || airports > seen.airports;
+  seen.airports = airports;
+  for (const [i, l] of levels) {
+    const old = seen.alarms.get(i);
+    if (old && (old === l || old === 'drain')) continue;
+    seen.alarms.set(i, l); news = true;
+  }
+  // An alarm ends once the overflow clocks have run back to 0: a queue around its limit crosses it with every departure
+  const unsettled = new Set(allQueues(sim.state).filter(q => q.over > 0).map(q => q.at));
+  for (const i of seen.alarms.keys()) if (!levels.has(i) && !unsettled.has(i)) seen.alarms.delete(i);
+  return news;
+}
+
 function GameOver({ sim }: { sim: Sim }) {
   return (
     <div className="gameover" role="alertdialog" aria-label="Game over">
@@ -100,6 +119,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
   const ready = view === 'satellite' || !!assets;
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const seenEvents = useRef<Seen>({ airports: 0, alarms: new Map() });
   const connect = useRef<(a: number, b: number) => void>(() => {});
 
   const select = useCallback((s: Selection) => setSel(s), []);
@@ -138,17 +158,21 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
     if (!meter.hidden) reset(performance.now()); // still open after switching the map style
     window.addEventListener('keydown', toggle);
     // Game clock: whole game hours are simulated, the leftover fraction only animates planes
-    let last = performance.now(), acc = 0, seen = -1, raf = 0, lastUi = 0, lastSample = 0;
+    let last = performance.now(), acc = 0, seen = -1, checked = -1, raf = 0, lastUi = 0, lastSample = 0;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       const start = g.profile ? performance.now() : 0;
       const gap = now - last;
       const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
       last = now;
-      if (sim.started && !sim.over && speedRef.current > 0) {
+      if (sim.started && !sim.over && !sim.mustExpand && speedRef.current > 0) {
         acc += dt * speedRef.current * GAME_HOURS_PER_SEC / STEP_HOURS; // in steps
-        for (let n = 0; acc >= 1 && n < MAX_TICKS_PER_FRAME; n++) { sim.tick(STEP_HOURS / 24); acc -= 1; }
+        for (let n = 0; acc >= 1 && n < MAX_TICKS_PER_FRAME && !sim.mustExpand; n++) { sim.tick(STEP_HOURS / 24); acc -= 1; }
         acc = Math.min(acc, 1); // drop time beyond the catch-up cap instead of queueing it
+      }
+      if (sim.started && sim.version !== checked) {
+        checked = sim.version;
+        if (needsAttention(sim, seenEvents.current)) setSpeed(s => Math.min(s, 1)); // stays paused when paused
       }
       g.setClock(sim.day + acc * STEP_HOURS / 24);
       if (sim.started && now - lastSample >= SAMPLE_MS) { lastSample = now; sample(sim, now); }
@@ -203,20 +227,20 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
-      if (e.code === 'Space') { e.preventDefault(); setSpeed(s => (s ? 0 : 1)); }
-      else if (e.key >= '1' && e.key <= '5') setSpeed(SPEEDS[Number(e.key)]);
+      if (e.code === 'Space') { e.preventDefault(); if (!sim.mustExpand) setSpeed(s => (s ? 0 : 1)); }
+      else if (e.key >= '1' && e.key <= '6') { if (!sim.mustExpand) setSpeed(SPEEDS[Number(e.key)]); }
       else if (e.key === 'Escape') { if (dialog) setDialog(null); else if (sel) setSel(null); else setList(null); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [dialog, sel]);
+  }, [sim, dialog, sel]);
 
   const act = useCallback((fn: () => unknown) => {
     const r = fn();
     sim.flush();
     if (typeof r === 'string') setToast(r);
     setVersion(v => v + 1);
-  }, []);
+  }, [sim]);
 
   connect.current = (a, b) => act(() => {
     const id = sim.openRoute(a, b);
@@ -239,7 +263,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
             {dialog?.kind === 'research' && <ResearchDialog />}
             {dialog?.kind === 'expand' && <ExpandDialog />}
           </div>
-          <BottomBar speed={speed} setSpeed={setSpeed} list={list} setList={setList} />
+          <BottomBar speed={sim.mustExpand ? 0 : speed} setSpeed={setSpeed} list={list} setList={setList} />
         </div>
       ) : (
         <StartScreen saves={saves} onResume={r => { setSel(null); onResume(r); }} onDelete={onDelete} onPreview={cc => select({ kind: 'country', cc })}

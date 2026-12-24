@@ -41,7 +41,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Depth | Credible, few levers: real geography, range, speed, operating cost. No loans, staff or stock screens |
 | Failing | Only sustained queue overflow drains reputation. At zero the run ends |
 | Score | Number of open airports connected to the main network (the largest connected group) by operational routes |
-| Run length | 1-2 hours, all eras. Other lengths become selectable game modes later (conflict: section 11 pacing is 1x = 1 game hour per 8 real seconds, max 240x. One real hour is then ~19 game days at 1x or ~12 game years at 240x, while a Sparrow pays back in ~4 game weeks. A 1-2 hour run through all eras needs pacing, balance or era triggers re-tuned; decide after playtesting) |
+| Run length | 1-2 hours, all eras. Other lengths become selectable game modes later (conflict: section 11 pacing is 1x = 1 game hour per 4 real seconds, max 60x. One real hour is then ~38 game days at 1x or ~6 game years at 60x, while a Sparrow pays back in ~4 game weeks. A 1-2 hour run through all eras needs pacing, balance or era triggers re-tuned; decide after playtesting) |
 | Run end | The player decides; medals depend on how early each target is reached |
 | Money | One cash balance, no financial sheets |
 | Ratings | Values show as a live bar, relative to the available others of the same type, with marks for the lowest and highest value of the last 3 minutes. Reputation is a bar too |
@@ -306,7 +306,7 @@ Answer two questions: is routing travellers fun, and does the interface work? No
 
 ### Time and money
 
-- Sim ticks hourly (`tick(1/24)`); systems run at their own rates (section 7, "Simulation architecture"). 1x = 1 game hour per 8 real seconds (a ~150 km Sparrow round trip ≈ 30 s); also pause, 5x, 20x, 60x, 240x.
+- Sim ticks hourly (`tick(1/24)`); systems run at their own rates (section 7, "Simulation architecture"). 1x = 1 game hour per 4 real seconds (a ~150 km Sparrow round trip ≈ 15 s); also pause, 2x, 5x, 10x, 30x, 60x.
 - Start cash $500K. Negative cash only blocks purchases.
 
 ### Demand and routing
@@ -369,7 +369,7 @@ As in section 6, including the research screen and a start screen to pick countr
 
 - A player can start in any eligible country, earn money, expand abroad and reach the jet age.
 - All panels update live, lists freeze on hover, clicks fly the globe to the item.
-- The globe stays smooth with 200 routes at 240x.
+- The globe stays smooth with 200 routes at 60x.
 
 ### Prepare for later (implemented 2026-12-16)
 

@@ -65,7 +65,7 @@ export class Sim {
   get seed() { return this.state.seed; }
   /** Announced airports with their fixed opening day. */
   get upcoming() { return this.state.upcoming; }
-  /** Time stands still until the player picks a country, for free. */
+  /** The player has to pick a country, for free. The UI pauses the game until then; tick() itself does not stop. */
   get mustExpand() { return this.state.mustExpand; }
   /** Score: airports in the largest connected group, and its highest value this run. */
   get connected() { return this.state.connected; }
@@ -361,9 +361,9 @@ export class Sim {
 
   // ---------- simulation ----------
 
-  /** Advance dtDays (default 1 day); nothing happens once the run is over or while a country has to be picked. Systems run when due (see systems/). Per-day rates do not depend on dtDays. */
+  /** Advance dtDays (default 1 day); nothing happens once the run is over. Systems run when due (see systems/). Per-day rates do not depend on dtDays. */
   tick(dtDays = 1) {
-    if (!this.state.started || this.state.over || this.state.mustExpand) return;
+    if (!this.state.started || this.state.over) return;
     this.state.day += dtDays;
     this.scheduler.step(this.env, this.state.day, dtDays);
     this.version++;

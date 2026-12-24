@@ -58,7 +58,7 @@ export interface SimState {
   opened: Map<number, number>; // [worldGrowth] airport -> day it opened (start airports: long ago)
   upcoming: { i: number; day: number }[]; // [worldGrowth] announced airports and their fixed opening day
   growth: number; // [worldGrowth] progress towards the next preview, 0..1
-  mustExpand: boolean; // [worldGrowth] no airports left to open: time stands still until a country is picked (free)
+  mustExpand: boolean; // [worldGrowth] no airports left to open: a country has to be picked (free)
   routeCap: Map<number, RouteCap>; // [capacity]
   edges: Edge[]; // [capacity] operating connections, both directions
   groups: { of: Map<number, number>; size: Map<number, number> }; // [capacity] connected groups of open airports

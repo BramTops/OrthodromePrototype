@@ -11,7 +11,7 @@ import { SortTable, type Col } from './dialogs';
 import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon } from './icons';
 
 export const ERA_NAMES = ['', 'Propeller era', 'Jet age'];
-export const SPEEDS = [0, 1, 5, 20, 60, 240]; // keys: Space pauses, 1-5 pick the non-zero speeds
+export const SPEEDS = [0, 1, 2, 5, 10, 30, 60]; // keys: Space pauses, 1-6 pick the non-zero speeds
 
 export type ListId = 'routes' | 'airports' | 'destinations';
 export type MapView = 'world' | 'satellite';
@@ -57,9 +57,9 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
         <Stat label="Profit" value={`${money(profit)}/d`} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
         <Stat label="Cash" value={money(sim.cash)} tone={sim.cash < 0 ? 'bad' : ''} />
         <Stat label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
-        <div className="well speeds" title="Space: pause, 1-5: speed (1× = 1 game hour per 8 seconds)">
+        <div className="well speeds" title="Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)">
           {SPEEDS.map(s => (
-            <button key={s} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
+            <button key={s} disabled={s > 0 && sim.mustExpand} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
           ))}
         </div>
       </div>
@@ -83,7 +83,7 @@ export function Notices() {
     <div className="notices" role="status">
       {sim.mustExpand && (
         <div className="notice must">
-          <span><b>Every airport in your countries is open.</b> Time stands still until you choose your next country, for free.</span>
+          <span><b>Every airport in your countries is open.</b> The game is paused until you choose your next country, for free.</span>
           <button className="btn small primary" onClick={() => setDialog({ kind: 'expand' })}>Choose a country</button>
         </div>
       )}
