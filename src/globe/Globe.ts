@@ -4,8 +4,6 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { hasGate, holdShare, goal } from '../sim/rules';
 import type { Sim } from '../sim/sim';
@@ -44,7 +42,7 @@ export function toLatLon(v: THREE.Vector3): { lat: number; lon: number } {
   return { lat, lon };
 }
 
-const ARC_SEGMENTS = 32;
+const ARC_SEGMENTS = 64;
 const LOOP_SEGMENTS = 32, LOOP_R = 0.0022, LOOP_LEN = 0.0045; // holding pattern in globe radii: 14 km turns, 29 km straights
 const SNAP_PX = 34, UNSNAP_PX = 64; // a dragged connection snaps to an airport this close, and lets go again beyond the second distance
 const PULSE_S = 1.4; // airports with a queue over its limit
@@ -64,8 +62,8 @@ const C_SEL = new THREE.Color('#ffd166'), C_UNLOCKED = new THREE.Color('#e8f8ff'
 // Map icons on a 24-unit grid, same shapes as the UI icons (ui/icons.tsx): control tower and top-down plane (nose up)
 const TOWER_PATH = 'M6 2.5h12l-2 6.5h-8z M9.6 9h4.8v11h-4.8z M5.5 19.5h13v3h-13z';
 const PLANE_PATH = 'M12 1.8c.9 0 1.5 1 1.5 2.2v5.3l8 4.6v2.1l-8-2.3v4.6l2.4 1.8v1.7L12 20.9l-3.9 1v-1.7l2.4-1.8v-4.6l-8 2.3V14l8-4.6V4c0-1.2.6-2.2 1.5-2.2z';
-const OVERLAY_W = 1024, OVERLAY_H = 512, ID_W = 2048, ID_H = 1024;
-const BORDER_TOL_SQ = 0.00055 ** 2; // Douglas-Peucker tolerance (~3.5 km) for crisp borders with far fewer segments
+const OVERLAY_W = 2048, OVERLAY_H = 1024, ID_W = 2048, ID_H = 1024;
+const BORDER_TOL_SQ = 0.00018 ** 2; // Douglas-Peucker tolerance (~1.1 km) for crisp close-up borders
 const BORDER_COLS = 12, BORDER_ROWS = 6; // 72 spatial buckets so off-screen / far-side borders are tightly culled
 
 /** Iterative Douglas-Peucker simplification on 3D globe points. */
@@ -106,9 +104,8 @@ interface Arc { id: number; a: number; b: number; pts: THREE.Vector3[]; loops: L
 
 export class Globe {
   private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer | null = null;
+  private smaaTarget: THREE.WebGLRenderTarget | null = null;
   private smaaPass: SMAAPass | null = null;
-  private smaa = false;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private rig: THREE.PerspectiveCamera; // what the player and fly-to move, always looking straight down; the same object as `camera` for satellite images
@@ -168,10 +165,10 @@ export class Globe {
   private alerts = 0; // airports with a queue over its limit
 
   constructor(private container: HTMLElement, private airports: Airport[], countries: Country[], private cb: GlobeCallbacks,
-    private assets: WorldAssets | null, from: THREE.Vector3 | null) {
+    private assets: WorldAssets | null, from: THREE.Vector3 | null, antialias = false) {
     this.countryList = countries;
-    // Keep the globe at one pixel per CSS pixel so fill-rate stays fast, with native MSAA for crisp edges. HTML labels stay native resolution.
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // Keep the globe at one pixel per CSS pixel so fill-rate stays fast; MSAA is configured per WebGL context. HTML labels stay native resolution.
+    this.renderer = new THREE.WebGLRenderer({ antialias, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
 
@@ -191,7 +188,7 @@ export class Globe {
     sun.position.set(-1, 1, 1.5);
     this.camera.add(sun);
 
-    const sphere = new THREE.SphereGeometry(1, assets ? 32 : 128, assets ? 16 : 64);
+    const sphere = new THREE.SphereGeometry(1, assets ? 64 : 128, assets ? 32 : 64);
     if (assets) {
       // The 3D world is drawn first. Then its depth is replaced by this invisible smooth sphere, so mountains never hide
       // borders, routes or airports, while the far side of the globe still does.
@@ -397,9 +394,9 @@ export class Globe {
     for (const b of this.borderBuckets) b.mesh.geometry.dispose();
     this.borderMat.dispose();
     this.smaaPass?.dispose();
-    this.composer?.dispose();
+    this.smaaTarget?.dispose();
     this.renderer.dispose();
-    this.renderer.forceContextLoss(); // switching the map style makes a new context; browsers allow only a few at once
+    this.renderer.forceContextLoss(); // switching the map style or MSAA makes a new context; browsers allow only a few at once
     this.container.innerHTML = '';
   }
 
@@ -414,7 +411,7 @@ export class Globe {
   /** Leans the drawn camera back around the ground point the rig looks at, keeping its distance to that point. */
   private lean() {
     if (this.camera === this.rig) return;
-    const dist = this.rig.position.length(), a = this.tilt(dist);
+    const dist = this.rig.position.length(), a = this.tilt(dist) * (1 - this.introBlend);
     _v.set(1, 0, 0).applyQuaternion(this.rig.quaternion);
     _q.setFromAxisAngle(_v, a);
     this.camera.quaternion.copy(this.rig.quaternion).premultiply(_q);
@@ -453,13 +450,52 @@ export class Globe {
     });
   }
 
+  private introCamera() {
+    const dx = this.w * 0.65;
+    const chord = Math.hypot(dx, this.h);
+    const focal = this.h / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+    const originalRadius = Math.min(chord * 1.6, this.h * 3.3);
+    const distance = 1 + 2 * (Math.hypot(1, focal / originalRadius) - 1);
+    const radius = focal / Math.sqrt(distance ** 2 - 1);
+
+    // Keep the same Earth coverage as the lower orbit while looking farther down.
+    // Sample horizontal strips to account for the more curved horizon at this altitude.
+    const coverage = (r: number, offset: number) => {
+      const cx = this.w * 0.395 + this.h * offset, cy = this.h / 2 + dx * offset;
+      let area = 0;
+      for (let i = 0; i < 64; i++) {
+        const y = this.h * (i + 0.5) / 64 - cy;
+        const half = Math.sqrt(Math.max(0, r * r - y * y));
+        area += Math.max(0, Math.min(this.w, cx + half) - Math.max(0, cx - half));
+      }
+      return area;
+    };
+    const target = coverage(originalRadius, Math.sqrt((originalRadius / chord) ** 2 - 0.25));
+    let low = 0, high = radius / chord;
+    for (let i = 0; i < 16; i++) {
+      const mid = (low + high) / 2;
+      if (coverage(radius, mid) > target) low = mid;
+      else high = mid;
+    }
+    const offset = (low + high) / 2;
+    return { distance, x: this.h * offset - this.w * 0.105, y: dx * offset };
+  }
+
   private resize = () => {
     const w = this.w = this.container.clientWidth, h = this.h = this.container.clientHeight;
     this.renderer.setSize(w, h);
-    this.composer?.setSize(w, h);
+    this.smaaTarget?.setSize(w, h);
+    this.smaaPass?.setSize(w, h);
     this.camera.aspect = w / h;
     const ins = this.insets();
     this.offX = (ins.left - ins.right) / 2; this.offY = (ins.top - ins.bottom) / 2;
+    if (this.intro) {
+      const { distance, x, y } = this.introCamera();
+      this.fly = null;
+      this.rig.position.setLength(distance);
+      this.offX = x;
+      this.offY = y;
+    }
     this.applyOffset();
     const scale = (h * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360);
     this.airportMat.uniforms.scale.value = scale;
@@ -485,17 +521,32 @@ export class Globe {
   // ---------- state sync ----------
 
   setSmaa(on: boolean) {
-    this.smaa = on;
-    if (on && !this.composer) {
-      // RGBA8 multisampled target matches the already sRGB-encoded shaders and preserves MSAA underneath SMAA.
-      const rt = new THREE.WebGLRenderTarget(this.w, this.h, { samples: 4 });
-      this.composer = new EffectComposer(this.renderer, rt);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.smaaPass = new SMAAPass();
-      this.composer.addPass(this.smaaPass);
-      this.composer.setSize(this.w, this.h);
-      // SMAAPass decodes its lookup PNGs asynchronously; redraw once they are ready when the globe is idle.
-      setTimeout(() => { this.needsRender = true; }, 50);
+    if (on) {
+      if (!this.smaaPass) {
+        // Single-sampled RGBA8 target (SMAA replaces MSAA; disable depth/stencil resolves to avoid slow ANGLE/D3D11 depth blits).
+        this.smaaTarget = new THREE.WebGLRenderTarget(this.w, this.h, {
+          stencilBuffer: false,
+          resolveDepthBuffer: false,
+          resolveStencilBuffer: false,
+          storeMultisampledDepthBuffer: false,
+          storeMultisampledStencilBuffer: false,
+        });
+        const pass = new SMAAPass();
+        pass.renderToScreen = true;
+        // SMAA edges (0/1) and 8-bit area weights fit in RGBA8, halving intermediate bandwidth vs Three.js's HalfFloatType default.
+        const internals = pass as unknown as { _edgesRT?: THREE.WebGLRenderTarget; _weightsRT?: THREE.WebGLRenderTarget };
+        if (internals._edgesRT) internals._edgesRT.texture.type = THREE.UnsignedByteType;
+        if (internals._weightsRT) internals._weightsRT.texture.type = THREE.UnsignedByteType;
+        pass.setSize(this.w, this.h);
+        this.smaaPass = pass;
+        // SMAAPass decodes its lookup PNGs asynchronously; redraw once they are ready when the globe is idle.
+        setTimeout(() => { this.needsRender = true; }, 50);
+      }
+    } else if (this.smaaPass || this.smaaTarget) {
+      this.smaaPass?.dispose();
+      this.smaaTarget?.dispose();
+      this.smaaPass = null;
+      this.smaaTarget = null;
     }
     this.needsRender = true;
   }
@@ -713,7 +764,12 @@ export class Globe {
   private insets() {
     const c = this.container.getBoundingClientRect();
     let left = 0, right = 0, bottom = 0;
-    document.querySelectorAll('.panel.left, .start').forEach(e => (left = Math.max(left, e.getBoundingClientRect().right - c.left)));
+    document.querySelectorAll('.panel.left').forEach(e => (left = Math.max(left, e.getBoundingClientRect().right - c.left)));
+    const start = document.querySelector('.start')?.getBoundingClientRect();
+    if (start) {
+      if (start.width > c.width / 2) bottom = c.bottom - start.top;
+      else left = start.right - c.left;
+    }
     document.querySelectorAll('.panel.right').forEach(e => (right = Math.max(right, c.right - e.getBoundingClientRect().left)));
     document.querySelectorAll('.bottombar').forEach(e => (bottom = Math.max(bottom, c.bottom - e.getBoundingClientRect().top)));
     return { left, right, top: 0, bottom }; // the map button at the top is small enough to ignore
@@ -760,8 +816,22 @@ export class Globe {
   }
 
   /** Frames the selection, or all open and announced airports when nothing is selected. Call after the DOM (cards) has updated. */
-  frameSelection(sel: Selection) {
+  frameSelection(sel: Selection, intro = false) {
     const sim = this.sim; if (!sim) return;
+    this.intro = intro;
+    this.borderMat.visible = !intro;
+    this.controls.autoRotate = intro && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.controls.autoRotateSpeed = 0.18;
+    if (!this.framed && intro) this.introBlend = 1;
+    if (!sim.started && !sel) {
+      const { left, bottom } = this.insets();
+      const opening = this.introCamera();
+      this.flyTo(intro ? toVec(25, 30, 1) : this.rig.position.clone().normalize(),
+        intro ? opening.distance : Math.max(3.2, 1.5 * this.h / Math.max(1, Math.min(this.w - left, this.h - bottom))),
+        intro ? opening.x : left / 2, intro ? opening.y : -bottom / 2, !this.framed);
+      this.framed = true;
+      return;
+    }
     const arcPts = (id: number) => this.arcs.get(id)?.pts.filter((_, k) => k % 8 === 0) ?? []; // arc apex included
     let pts: THREE.Vector3[] = [];
     if (sel?.kind === 'route') pts = arcPts(sel.id);
@@ -938,6 +1008,10 @@ export class Globe {
     return { hold, along: Math.min(1, Math.max(0, 1 - left / (hold ? HOLD_DAYS : op.dur))) };
   }
 
+  private intro = false;
+  private introBlend = 0;
+  private previousFrame = performance.now();
+
   private loop = (now = performance.now()) => {
     this.raf = requestAnimationFrame(this.loop);
     const flying = !!this.fly;
@@ -958,17 +1032,25 @@ export class Globe {
     const dist = this.rig.position.length();
     this.controls.rotateSpeed = Math.min(1, (dist - 1) * 0.5);
     this.controls.zoomSpeed = 0.8;
-    this.controls.update();
+    const dt = Math.min(0.1, (now - this.previousFrame) / 1000);
+    this.previousFrame = now;
+    this.controls.update(dt);
+    const target = this.intro ? 1 : 0;
+    if (this.introBlend !== target) {
+      this.introBlend = THREE.MathUtils.damp(this.introBlend, target, 8, dt);
+      if (Math.abs(this.introBlend - target) < 0.001) this.introBlend = target;
+      this.needsRender = this.viewDirty = true;
+    }
     if (this.moved || flying) {
       this.moved = false;
       this.needsRender = this.viewDirty = true;
-      if (!this.settleAt) this.tiles?.pauseRequests();
-      this.settleAt = now + 120;
+      if (!this.intro && !this.settleAt) this.tiles?.pauseRequests();
+      this.settleAt = this.intro ? 0 : now + 120;
     } else if (this.settleAt && now >= this.settleAt) {
       this.settleAt = 0;
       this.needsRender = this.viewDirty = true;
     }
-    if (this.viewDirty) { this.lean(); this.camera.updateMatrixWorld(); }
+    if (this.viewDirty) { this.lean(); this.camera.rotateZ(-THREE.MathUtils.degToRad(16) * this.introBlend); this.camera.updateMatrixWorld(); }
     if (this.pendingHover) { this.hover(this.pendingHover); this.pendingHover = null; }
     if (this.drag?.on) this.dragUpdate(); // every frame: the camera, cash and prices can change under a still pointer
 
@@ -1075,8 +1157,13 @@ export class Globe {
       if (t) d.style.transform = t;
     }
     this.viewDirty = false;
-    if (this.smaa && this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    if (this.smaaPass && this.smaaTarget) {
+      this.renderer.setRenderTarget(this.smaaTarget);
+      this.renderer.render(this.scene, this.camera);
+      this.smaaPass.render(this.renderer, null!, this.smaaTarget, 0, false);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     if (this.profile) {
       this.profile.draws++;
       this.profile.renderMs += performance.now() - start;

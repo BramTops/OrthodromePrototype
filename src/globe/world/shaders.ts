@@ -166,15 +166,15 @@ void main() {
 export const TERRAIN_VERT = /* glsl */`
 precision highp float;
 uniform sampler2D uHeight; uniform vec4 uTile; uniform vec4 uRect; uniform vec3 uEye;
-attribute vec3 grid; // u, v (down), skirt
-varying vec2 vUv; varying vec2 vLL; varying float vHaze;
+in vec3 grid; // u, v (down), skirt
+out vec2 vUv; out vec2 vLL; out float vHaze; out vec3 vN; out vec3 vPos;
 void main() {
   float lat = uTile.x - grid.y * uTile.z, lon = uTile.y + grid.x * uTile.z;
   vec2 ruv = uRect.xy + grid.xy * uRect.z;
   vUv = (0.5 + ruv * 511.0) / 512.0;
   float ph = lon + 3.14159265359, c = cos(lat);
   vec3 n = vec3(-cos(ph) * c, sin(lat), sin(ph) * c);
-  float v = textureLod(uHeight, (0.5 + ruv * 31.0) / 32.0, 0.0).r;
+  float v = textureLod(uHeight, (0.5 + ruv * 63.0) / 64.0, 0.0).r;
   float h = max(0.0, (v - 0.3) / 0.7); h = h * h * ${f(MAX_RISE)};
   vec3 pos = n * (1.0 + h - grid.z * 0.004);
   vec3 view = normalize(uEye - pos);
@@ -182,24 +182,41 @@ void main() {
   float r2 = rim * rim;
   vHaze = clamp(0.66 * r2 * r2 + 0.05 * rim, 0.0, 0.85);
   vLL = vec2(lon / 6.28318530718 + 0.5, lat / 3.14159265359 + 0.5);
+  vN = n; vPos = pos;
   gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
 }`;
 
 export const TERRAIN_FRAG = /* glsl */`
-precision mediump float;
-uniform sampler2D uAlbedo; uniform sampler2D uOverlay; uniform sampler2D uCloudMap;
-uniform float uTime; uniform float uClouds;
-varying vec2 vUv; varying vec2 vLL; varying float vHaze;
+precision highp float; precision highp sampler3D;
+uniform sampler2D uAlbedo; uniform sampler2D uOverlay; uniform sampler2D uCloudMap; uniform sampler3D uNoise;
+uniform float uTime; uniform float uClouds; uniform vec3 uSun; uniform vec3 uEye;
+in vec2 vUv; in vec2 vLL; in float vHaze; in vec3 vN; in vec3 vPos;
+out vec4 fragColor;
 void main() {
-  vec4 alb = texture2D(uAlbedo, vUv);
+  vec4 alb = texture(uAlbedo, vUv);
   vec3 col = alb.rgb;
+  float shade = 1.0;
   if (uClouds > 0.01) {
     vec2 suv = vec2(vLL.x + uTime * 0.00012 - 0.004, clamp(vLL.y + 0.004, 0.0, 1.0));
-    col *= 1.0 - 0.34 * uClouds * texture2D(uCloudMap, suv).a;
+    shade = 1.0 - 0.34 * uClouds * texture(uCloudMap, suv).a;
+    col *= shade;
   }
-  vec4 tint = texture2D(uOverlay, vLL); // country status: owned, in reach, selected, out of reach
+  if (alb.a > 0.01) {
+    vec3 n = normalize(vN), view = normalize(uEye - vPos);
+    float t = uTime * 0.012;
+    vec3 rip = texture(uNoise, n * 90.0 + t).rgr + texture(uNoise, n * 37.0 - t * 0.6).grg - 1.0;
+    vec3 wn = normalize(n + (rip - n * dot(rip, n)) * 0.035);
+    float fres = pow(1.0 - max(0.0, dot(wn, view)), 5.0);
+    float glint = pow(max(0.0, dot(wn, normalize(uSun + view))), 60.0);
+    // Add animated Fresnel + sun glint in linear space before the backdrop shoulder so water matches baked land
+    vec3 spec = (vec3(0.268, 0.531, 0.893) * fres * 0.35 + vec3(0.350, 0.646, 0.832) * glint * 0.16 * shade) * alb.a;
+    vec3 y = col * col;
+    vec3 x = y * (1.0 + 0.54 * y) / (1.0 + 0.18 * y) + spec * (0.52 * 1.18);
+    col = sqrt(clamp(x * (1.0 + x * 0.18) / (1.0 + x * 0.54), 0.0, 1.0));
+  }
+  vec4 tint = texture(uOverlay, vLL); // country status: owned, in reach, selected, out of reach
   col = mix(col, tint.rgb * 0.72, tint.a * 0.75 * (1.0 - alb.a));
-  gl_FragColor = vec4(mix(col, vec3(0.41, 0.58, 0.78), vHaze), 1.0);
+  fragColor = vec4(mix(col, vec3(0.41, 0.58, 0.78), vHaze), 1.0);
 }`;
 
 /** Merged per-tile trees and buildings: lighting and colours are baked once in World.plant() so the vertex shader is trivial. */
@@ -222,18 +239,23 @@ vec3 away(vec3 p, float i) {
   return p + x * q.x + z * q.y;
 }
 uniform float uGrow; uniform vec3 uEye;
-varying vec3 vCol;
+varying vec3 vCol; varying float vHaze;
 void main() {
-  float g = smoothstep(0.0, 0.5, uGrow - rnd * 0.5) * smoothstep(0.75, 0.48, length(uEye - foot));
+  float g = smoothstep(0.0, 0.5, uGrow - rnd * 0.5);
   vCol = color;
   vec3 at = away(away(foot, port.y), port.x);
   if (port.x >= 0.0) at = normalize(at) * (length(foot) + lift.x * min(1.0, distance(at, foot) / lift.y));
-  gl_Position = g <= 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(at + offset * g, 1.0);
+  vec3 pos = at + offset * g;
+  vec3 view = normalize(uEye - pos);
+  float rim = 1.0 - max(0.0, dot(normalize(at), view));
+  float r2 = rim * rim;
+  vHaze = clamp(0.66 * r2 * r2 + 0.05 * rim, 0.0, 0.85);
+  gl_Position = g <= 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(pos, 1.0);
 }`;
 export const PROP_FRAG = /* glsl */`
 precision mediump float;
-varying vec3 vCol;
-void main() { gl_FragColor = vec4(vCol, 1.0); }
+varying vec3 vCol; varying float vHaze;
+void main() { gl_FragColor = vec4(mix(vCol, vec3(0.41, 0.58, 0.78), vHaze), 1.0); }
 `;
 
 export const CLOUD_VERT = /* glsl */`
@@ -282,23 +304,23 @@ float sizeAt(vec3 p) { return px * uShow * -(viewMatrix * vec4(p, 1.0)).z / uFoc
 `;
 export const SYMBOL_VERT = COMMON + SYMBOL_BASE + /* glsl */`
 attribute vec3 color; attribute vec3 part;
-varying vec3 vCol;
+varying vec3 vCol; varying vec3 vNor;
 void main() {
   vec3 up = normalize(foot);
   if (dot(up, uEye) < 0.94) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 z = normalize(forward), y = normalize(up - z * dot(up, z)), x = cross(y, z);
   vec3 p = position;
   if (part.z > 1.5) { float a = uTime * 23.0, c = cos(a), s = sin(a); vec2 d = p.xy - part.xy; p.xy = part.xy + vec2(c * d.x - s * d.y, s * d.x + c * d.y); }
-  vec3 n = normalize(x * normal.x + y * normal.y + z * normal.z);
-  vec3 base = part.z == 1.0 ? tint.rgb : mix(color, tint.rgb, tint.a);
-  vCol = display(base * (vec3(1.0, 0.914084, 0.755091) * (max(0.0, dot(n, uSun)) * 1.15) + vec3(0.485150, 0.612066, 0.832177) * 0.62));
+  vNor = x * normal.x + y * normal.y + z * normal.z;
+  vCol = part.z == 1.0 ? tint.rgb : mix(color, tint.rgb, tint.a);
   gl_Position = projectionMatrix * viewMatrix * vec4(foot + (x * p.x + y * p.y + z * p.z) * sizeAt(foot), 1.0);
 }`;
-export const SYMBOL_FRAG = /* glsl */`
-precision mediump float;
-varying vec3 vCol;
-void main() { gl_FragColor = vec4(vCol, 1.0); }
-`;
+export const SYMBOL_FRAG = COMMON + /* glsl */`
+varying vec3 vCol; varying vec3 vNor;
+void main() {
+  vec3 n = normalize(vNor);
+  gl_FragColor = vec4(display(vCol * (vec3(1.0, 0.914084, 0.755091) * (max(0.0, dot(n, uSun)) * 1.15) + vec3(0.485150, 0.612066, 0.832177) * 0.62)), 1.0);
+}`;
 /** Plane shadow on the ground below, pushed away from the sun. */
 export const SHADOW_VERT = COMMON + SYMBOL_BASE + /* glsl */`
 void main() {

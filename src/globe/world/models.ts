@@ -21,7 +21,7 @@ class Kit {
     return this.add(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), color, o);
   }
   /** Round body along z through [z, radius, y] stations; the first and last close it. */
-  body(stations: [number, number, number][], color: string, at: [number, number] = [0, 0], sides = 8) {
+  body(stations: [number, number, number][], color: string, at: [number, number] = [0, 0], sides = 12) {
     const pos: number[] = [], idx: number[] = [], n = sides + 1;
     for (const [z, r, y] of stations) for (let i = 0; i < n; i++) {
       const a = (i / sides) * Math.PI * 2;
@@ -78,7 +78,7 @@ function propliner(o: { len: number; r: number; accent: string; engines: number[
   k.slab([[0, b + 0.13], [0.17, b + 0.08], [0.18, b + 0.045], [0.16, b + 0.02], [0, b + 0.015]], r * 0.45, 0.012, METAL);
   for (const x of o.engines) for (const s of [1, -1]) {
     const y = -r * 0.5 + x * 0.09, z = 0.17 - x * 0.12;
-    k.body([[z, 0.012, 0], [z - 0.005, 0.03, 0], [z - 0.09, 0.034, 0], [z - 0.2, 0.012, 0]], accent, [s * x, y], 6).propeller(s * x, y, z + 0.008, 0.075);
+    k.body([[z, 0.012, 0], [z - 0.005, 0.03, 0], [z - 0.09, 0.034, 0], [z - 0.2, 0.012, 0]], accent, [s * x, y], 10).propeller(s * x, y, z + 0.008, 0.075);
   }
   const fin: [number, number][] = [[b + 0.16, r * 0.5], [b + 0.07, r * 0.5 + 0.13], [b + 0.02, r * 0.5 + 0.135], [b, r * 0.5]];
   if (o.tails === 1) k.fin(fin, 0, 0.014, accent);
@@ -96,8 +96,8 @@ function jetliner(): THREE.BufferGeometry {
   k.slab([[0, -0.36], [0.18, -0.5], [0.18, -0.535], [0, -0.48]], 0.024, 0.01, METAL, 0.08);
   k.fin([[-0.33, 0.035], [-0.46, 0.2], [-0.53, 0.2], [-0.49, 0.03]], 0, 0.013, accent);
   for (const [x, z] of [[0.18, 0.1], [0.33, -0.01]]) for (const s of [1, -1]) {
-    k.body([[z, 0.016, 0], [z - 0.01, 0.022, 0], [z - 0.08, 0.022, 0], [z - 0.12, 0.011, 0]], METAL, [s * x, -0.045 + x * 0.1], 6);
-    k.add(new THREE.CircleGeometry(0.017, 6).translate(s * x, -0.045 + x * 0.1, z + 0.001), DARK);
+    k.body([[z, 0.016, 0], [z - 0.01, 0.022, 0], [z - 0.08, 0.022, 0], [z - 0.12, 0.011, 0]], METAL, [s * x, -0.045 + x * 0.1], 10);
+    k.add(new THREE.CircleGeometry(0.017, 10).translate(s * x, -0.045 + x * 0.1, z + 0.001), DARK);
     k.box(0.008, 0.025, 0.07, s * x, -0.04 + x * 0.1, z - 0.06, METAL);
   }
   return k.build();
@@ -146,14 +146,14 @@ function runway(k: Kit, [x, z, len, deg = 0]: Runway, layer: number, [ax, az]: L
   }
 }
 function tower(k: Kit, x: number, z: number, h: number) {
-  k.add(new THREE.CylinderGeometry(0.02, 0.028, h, 6).translate(x, h / 2, z), WHITE);
-  k.add(new THREE.CylinderGeometry(0.052, 0.034, 0.045, 6).translate(x, h + 0.022, z), GLASS);
-  k.add(new THREE.CylinderGeometry(0.045, 0.055, 0.014, 6).translate(x, h + 0.052, z), WHITE, { status: true });
+  k.add(new THREE.CylinderGeometry(0.02, 0.028, h, 10).translate(x, h / 2, z), WHITE);
+  k.add(new THREE.CylinderGeometry(0.052, 0.034, 0.045, 10).translate(x, h + 0.022, z), GLASS);
+  k.add(new THREE.CylinderGeometry(0.045, 0.055, 0.014, 10).translate(x, h + 0.052, z), WHITE, { status: true });
   k.box(0.006, 0.05, 0.006, x, h + 0.055, z, DARK);
   k.box(0.012, 0.012, 0.012, x, h + 0.105, z, '#ed634c');
 }
 function hangar(k: Kit, x: number, z: number, w: number, d: number) { // half-round roof
-  k.add(new THREE.CylinderGeometry(w / 2, w / 2, d, 6, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(x, 0, z), '#8fa3b0');
+  k.add(new THREE.CylinderGeometry(w / 2, w / 2, d, 12, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).translate(x, 0, z), '#8fa3b0');
   k.box(w * 0.66, w * 0.3, 0.006, x, 0, z + d / 2, DARK);
 }
 function terminal(k: Kit, x: number, z: number, w: number, d: number, h: number) {
@@ -198,15 +198,15 @@ function buildings(k: Kit, [x, z, w, d]: Layout['area'], gates: number) {
   const hall = Math.min(w - 0.23, 0.3 + gates * 0.045), depth = Math.min(0.14, d * 0.3), front = back + 0.05 + depth;
   const piers = Math.min(4, Math.ceil(gates / 2)), room = z + d / 2 - 0.03 - front;
   terminal(k, x, back + 0.05 + depth / 2, hall, depth, h);
-  if (gates > 6) k.add(new THREE.CylinderGeometry(0.15, 0.15, hall * 0.7, 8, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.36, depth / 0.3).translate(x, h, back + 0.05 + depth / 2), ROOF); // vaulted hall
+  if (gates > 6) k.add(new THREE.CylinderGeometry(0.15, 0.15, hall * 0.7, 16, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 0.36, depth / 0.3).translate(x, h, back + 0.05 + depth / 2), ROOF); // vaulted hall
   else terminal(k, x, back + 0.05 + depth / 2, hall * 0.4, depth + 0.012, h * 1.5);
   for (let i = 0; i < piers; i++) {
     const half = i === piers - 1 && gates % 2 === 1, len = Math.min(0.32, room) * (half ? 0.5 : 0.95);
     const px = x + (piers > 1 ? (i / (piers - 1) - 0.5) * (hall - 0.08) : 0), end = front + len;
     terminal(k, px, front + len / 2, 0.055, len, 0.055);
-    if (gates > 4 && !half) k.add(new THREE.CylinderGeometry(0.046, 0.046, 0.07, 8).translate(px, 0.035, end - 0.04), WHITE) // round head
-      .add(new THREE.CylinderGeometry(0.048, 0.048, 0.028, 8).translate(px, 0.04, end - 0.04), GLASS)
-      .add(new THREE.CylinderGeometry(0.051, 0.051, 0.012, 8).translate(px, 0.074, end - 0.04), ROOF);
+    if (gates > 4 && !half) k.add(new THREE.CylinderGeometry(0.046, 0.046, 0.07, 12).translate(px, 0.035, end - 0.04), WHITE) // round head
+      .add(new THREE.CylinderGeometry(0.048, 0.048, 0.028, 12).translate(px, 0.04, end - 0.04), GLASS)
+      .add(new THREE.CylinderGeometry(0.051, 0.051, 0.012, 12).translate(px, 0.074, end - 0.04), ROOF);
   }
   tower(k, x + w / 2 - 0.045, back + 0.08, 0.1 + gates * 0.019);
   if (w > 0.55) for (let i = 0; i < Math.min(2, gates - 1, Math.floor(d / 0.16)); i++) hangar(k, x - w / 2 + 0.05, back + 0.09 + i * 0.17, 0.1, 0.14);

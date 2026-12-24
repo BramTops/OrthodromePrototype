@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AIRCRAFT, B, RESEARCH, type AircraftType } from '../sim/balance';
 import type { Offer } from '../sim/sim';
 import { money, num } from '../sim/types';
@@ -185,44 +185,98 @@ export function ExpandDialog() {
   );
 }
 
-/** Start: pick a country only. Its largest airports are given (shown on the globe, not listed). */
-export function StartScreen({ saves, onResume, onDelete, onStart, onPreview }: { saves: SavedRun[]; onResume(r: SavedRun): void; onDelete(key: string): void; onStart(cc: string, ids: number[]): void; onPreview(cc: string): void }) {
-  const { sim } = useGame();
-  const countries = useMemo(() => sim.startCountries().map(cc => ({ cc, name: sim.countries.get(cc)?.name ?? cc }))
-    .sort((a, b) => a.name.localeCompare(b.name)), [sim]);
-  const [cc, setCc] = useState<string | null>(null);
-  const full = saves.length >= MAX_SAVES;
+function homeName({ sim }: SavedRun) {
+  if (!sim) return 'Cannot be loaded';
+  const home = [...sim.ownedCountries][0];
+  return sim.countries.get(home)?.name ?? home;
+}
+
+export function StartScreen({ saves, preview, setPreview, choosing, choose, onResume, onDelete, onStart, onPreview }: {
+  saves: SavedRun[]; preview: SavedRun | null; setPreview(r: SavedRun | null): void;
+  choosing: boolean; choose(v: boolean): void; onResume(r: SavedRun): void; onDelete(key: string): void;
+  onStart(cc: string, ids: number[]): void; onPreview(cc: string): void;
+}) {
+  const { sim, sel } = useGame();
+  const [popup, setPopup] = useState<'saves' | 'help' | null>(null);
   const [q, setQ] = useState('');
-  const pick = (c: string) => { setCc(c); onPreview(c); };
-  return (
-    <div className="start glass">
-      <h1>Orthodrome <span className="dim">prototype</span></h1>
-      {saves.length > 0 && <>
-        <h4>Saved games <span className="dim">{saves.length} of {MAX_SAVES}</span></h4>
-        {saves.map(r => {
-          const s = r.sim, home = s && [...s.ownedCountries][0], name = home ? s.countries.get(home)?.name ?? home : 'Cannot be loaded';
-          return (
-            <div key={r.key} className="save">
-              <button className="btn" disabled={!s} title="Continue this game" onClick={() => onResume(r)}>
-                <span className="row-label">{name}{s && <small>{s.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} · {num(s.unlocked.size)} airports · {money(s.cash)}</small>}</span>
-              </button>
-              <button className="icon" title="Delete this game" aria-label={`Delete saved game: ${name}`} onClick={() => { if (confirm(`Delete this saved game (${name})?`)) onDelete(r.key); }}>✕</button>
-            </div>
-          );
-        })}
-        <h4>New game</h4>
+  const cc = sel?.kind === 'country' ? sel.cc : null;
+  const countries = useMemo(() => choosing ? sim.startCountries().map(cc => ({ cc, name: sim.countries.get(cc)?.name ?? cc }))
+    .sort((a, b) => a.name.localeCompare(b.name)) : [], [sim, choosing]);
+  const full = saves.length >= MAX_SAVES;
+  const back = () => {
+    if (preview) { setPreview(null); setPopup('saves'); }
+    else if (choosing) { choose(false); setQ(''); }
+    else setPopup(null);
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') back(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  if (preview || choosing) return (
+    <section className="start glass">
+      <button className="return" onClick={back}>&larr; {preview ? 'Saved games' : 'Main menu'}</button>
+      {preview ? <>
+        <h1>{homeName(preview)}</h1>
+        <p>{sim.date.toLocaleDateString('en-GB', { timeZone: 'UTC' })} &middot; {money(sim.cash)}</p>
+        <div className="dim">{sim.unlocked.size} airports &middot; {sim.routes.length} routes</div>
+        <button className="btn primary big" onClick={() => onResume(preview)}>Continue &rarr;</button>
+      </> : <>
+        <h1>Choose your home country</h1>
+        <p className="dim">Select on the globe or search below. Start in 1950 with {B.startAirports} airports, {money(B.startCash)} and the Sparrow 20.</p>
+        <input aria-label="Search countries" placeholder="Search countries..." value={q} onChange={e => setQ(e.target.value)} />
+        <div className="list">
+          {countries.filter(c => c.name.toLowerCase().includes(q.trim().toLowerCase())).map(c => (
+            <button key={c.cc} className={'row' + (c.cc === cc ? ' active' : '')} onClick={() => onPreview(c.cc)}>{c.name}</button>
+          ))}
+        </div>
+        {full && <p>All {MAX_SAVES} slots are full. Delete a save under Resume to start.</p>}
+        <button className="btn primary big" disabled={!cc || full} onClick={() => cc && onStart(cc, sim.startAirports(cc))}>
+          {cc ? 'Start in ' + sim.countries.get(cc)?.name : 'Start airline'}
+        </button>
       </>}
-      <p className="dim">Pick a home country to start your airline in 1950. You get its {B.startAirports} largest airports, {money(B.startCash)} and the Sparrow 20.</p>
-      <input placeholder="Search country…" value={q} onChange={e => setQ(e.target.value)} />
-      <div className="list">
-        {countries.filter(c => !q || c.name.toLowerCase().includes(q.toLowerCase())).map(c => (
-          <div key={c.cc} className={'row' + (c.cc === cc ? ' active' : '')} onClick={() => pick(c.cc)}>
-            <div className="row-main"><div className="row-label">{c.name}</div></div>
-          </div>
-        ))}
-      </div>
-      {full && <p className="dim">All {MAX_SAVES} saves are in use. Delete one to start a new airline.</p>}
-      <button className="btn primary big" disabled={!cc || full} onClick={() => cc && onStart(cc, sim.startAirports(cc))}>Start airline</button>
-    </div>
+    </section>
   );
+
+  return <main className="splash">
+    <div className="launch" inert={popup === 'help'}>
+      <h1><svg viewBox="0 0 520 60" aria-hidden="true">
+        <path d="M8 55 Q210 -22 437 30" fill="none" stroke="currentColor" strokeWidth="2"/>
+        <path transform="translate(439 30) rotate(13)" d="M0 -3 19 -3 4 -24 11 -24 36 -4 53 -4 Q67 0 53 4 L36 4 11 24 4 24 19 3 0 3 -8 10 -12 10 -8 0 -12 -10 -8 -10Z" fill="currentColor"/>
+      </svg>Orthodrome</h1>
+      <nav>
+        <button onClick={() => { setPopup(null); choose(true); }}>New game <span>&rarr;</span></button>
+        <button aria-expanded={popup === 'saves'} onClick={() => setPopup(popup === 'saves' ? null : 'saves')}>Resume <small>{saves.length}/{MAX_SAVES} &#9652;</small></button>
+        <button onClick={() => setPopup('help')}>Instructions <span>?</span></button>
+      </nav>
+      {popup === 'saves' && <>
+        <div className="dismiss-saves" onClick={back} />
+        <section className="slots glass" aria-label="Saved games">
+          {Array.from({ length: MAX_SAVES }, (_, i) => {
+            const r = saves[i];
+            if (!r) return <div key={i} className="save empty"><strong>0{i + 1}</strong> Empty slot</div>;
+            const s = r.sim, name = homeName(r);
+            const created = Number(r.key.split('.')[2]);
+            return <div key={r.key} className="save">
+              <button className="btn" disabled={!s} onClick={() => { setPopup(null); setPreview(r); }}>
+                <strong>0{i + 1}</strong>
+                <span className="row-label">{name} {s && <>&middot; {s.date.toLocaleDateString('en-GB', { timeZone: 'UTC' })}
+                  <small>{s.unlocked.size} airports &middot; {s.routes.length} routes &middot; {money(s.cash)}</small></>}
+                  {!!created && <small>Started {new Date(created).toLocaleString()}</small>}
+                </span>
+              </button>
+              <button className="icon" aria-label={'Delete save ' + (i + 1)} onClick={() => { if (confirm('Delete save ' + (i + 1) + ' (' + name + ')?')) onDelete(r.key); }}>&times;</button>
+            </div>;
+          })}
+        </section>
+      </>}
+    </div>
+    {popup === 'help' && <Modal title="How to play" onClose={back}>
+        <p><b>Build your network.</b> Choose a home country. Drag from one airport to another to see the route cost. Release to open the route.</p>
+        <p><b>Keep queues moving.</b> Connect new airports and add capacity on busy routes. Red warnings mean you are losing reputation. At zero, the game ends.</p>
+        <p><b>Explore.</b> Drag the globe to turn it and scroll to zoom. Select airports and routes for details. Press Space to pause or resume.</p>
+        <p className="dim">Games save automatically in this browser.</p>
+    </Modal>}
+  </main>;
 }

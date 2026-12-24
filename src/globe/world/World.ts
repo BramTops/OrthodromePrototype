@@ -6,16 +6,15 @@ import { Symbols } from './Symbols';
 import { AIR_FRAG, AIR_VERT, BAKE_CLOUD_FRAG, BAKE_FRAG, BAKE_HEIGHT_FRAG, BAKE_VERT, CLOUD_FRAG, CLOUD_VERT, PROP_FRAG, PORT_MARGIN, PORT_SPREAD, PROP_VERT, TERRAIN_FRAG, TERRAIN_VERT } from './shaders';
 
 const DEG = Math.PI / 180;
-const MAX_Z = 3, SPAN0 = 36, PX = 512, HEIGHT_PX = 32, GUTTER = 4; // tile layout of scripts/build_world.py
-const GRID = 16; // mesh cells per tile side (per-pixel relief is pre-baked into the tile texture)
+const MAX_Z = 3, SPAN0 = 36, PX = 512, HEIGHT_PX = 64, GUTTER = 4; // tile layout of scripts/build_world.py
+const GRID = 64; // mesh cells per tile side for crisp mountain silhouettes
 const MAX_TEXEL_PX = 2.0; // split a tile when one of its texels covers more screen pixels than this
-const MAX_LOD_FOCAL = 1100; // cap effective focal length for tile splitting so 1440p/4K do not over-split distant horizon tiles
-const MAX_CACHED = 180; // baked 512px RGBA8 + 32px height is ~1.35 MB with mipmaps (under half the raw atlas size)
+const MAX_LOD_FOCAL = 2200; // cap effective focal length for tile splitting while keeping 1440p/4K sharp
+const MAX_CACHED = 240; // baked 512px RGBA8 + 64px height is ~1.36 MB with mipmaps
 const MAX_INFLIGHT = 8;
-const PROP_CELLS = 40; // tree and building raster per finest tile
+const PROP_CELLS = 60; // tree and building raster per finest tile
 const PROP_SCALE = (SPAN0 / 2 ** MAX_Z / 60) * DEG; // keep crisp visual prop size independent of grid spacing
 const PROPS_FROM = 1.62, PROPS_FULL = 1.34; // camera distances between which trees and buildings grow
-const PROP_MAX_DIST = 0.75; // cull distant horizon prop tiles whose trees would be sub-pixel
 const PORT_REACH = 0.03; // airports this close to a tree or building (190 km) can move it
 const PORT_UNITS = [1.6e-4, 2.3e-4]; // globe radii per pixel of an airport model, at the automatic zoom and further out: new places are on land for both
 
@@ -72,7 +71,7 @@ export class World {
     this.cloudRT = this.bakeClouds();
     this.shared = {
       uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 0, 1) }, uEye: { value: new THREE.Vector3() },
-      uClouds: { value: 1 }, uOverlay: { value: overlay }, uCloudMap: { value: this.cloudRT.texture },
+      uClouds: { value: 1 }, uOverlay: { value: overlay }, uCloudMap: { value: this.cloudRT.texture }, uNoise: { value: this.noiseTex },
     };
     this.bakeMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: BAKE_VERT, fragmentShader: BAKE_FRAG, depthTest: false, depthWrite: false,
@@ -143,7 +142,7 @@ export class World {
 
     for (const n of this.shown) { if (n.mesh) n.mesh.visible = false; if (n.propMesh) n.propMesh.visible = false; }
     this.shown.clear();
-    for (const n of next) this.show(n, cam.position);
+    for (const n of next) this.show(n);
     this.queue = [...need].filter(n => n.state === 'new')
       .sort((a, b) => a.z - b.z || a.centre.distanceToSquared(cam.position) - b.centre.distanceToSquared(cam.position));
     this.pump();
@@ -191,7 +190,7 @@ export class World {
   }
 
   /** Draws a tile with its own baked textures, or with the matching part of the nearest loaded ancestor. */
-  private show(n: Node, eye: THREE.Vector3) {
+  private show(n: Node) {
     let src: Node | null = n;
     while (src && src.state !== 'ready') src = src.parent;
     if (!src?.rt || !src.heightRT) return;
@@ -199,7 +198,7 @@ export class World {
     if (!n.mesh) {
       const s = (SPAN0 / 2 ** n.z) * DEG;
       n.mesh = new THREE.Mesh(this.grid, new THREE.ShaderMaterial({
-        vertexShader: TERRAIN_VERT, fragmentShader: TERRAIN_FRAG,
+        glslVersion: THREE.GLSL3, vertexShader: TERRAIN_VERT, fragmentShader: TERRAIN_FRAG,
         uniforms: { ...this.shared, uAlbedo: { value: null }, uHeight: { value: null }, uRect: { value: new THREE.Vector4() }, uTile: { value: new THREE.Vector4(Math.PI / 2 - n.row * s, -Math.PI + n.col * s, s, 0) } },
       }));
       n.mesh.frustumCulled = false; // culled in update()
@@ -210,9 +209,7 @@ export class World {
     u.uHeight.value = src.heightRT.texture;
     (u.uRect.value as THREE.Vector4).set((n.col - src.col * k) / k, (n.row - src.row * k) / k, 1 / k, 0);
     n.mesh.visible = true;
-    if (this.grow.value > 0 && n.propMesh && n.centre.distanceTo(eye) < PROP_MAX_DIST + n.reach) {
-      n.propMesh.visible = true;
-    }
+    if (this.grow.value > 0 && n.propMesh) n.propMesh.visible = true;
     this.shown.add(n);
   }
 
@@ -230,7 +227,7 @@ export class World {
 
   /** Bakes the global 2D cloud layer once on startup so per-frame clouds/shadows avoid 3D noise sampling. */
   private bakeClouds(): THREE.WebGLRenderTarget {
-    const W = 1024, H = 512;
+    const W = 2048, H = 1024;
     const rt = new THREE.WebGLRenderTarget(W, H, {
       depthBuffer: false, stencilBuffer: false,
       wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping,
@@ -357,7 +354,7 @@ export class World {
             const km = Math.hypot(q.lat - lat, (q.lon - lon) * cosLat) * 111;
             tall += Math.max(0, Math.log10(q.pop / 100)) * 1.5 * Math.exp(-((km / 14) ** 2)) * (0.5 + v);
           }
-          const w = cell * (0.45 + 0.28 * a), h = cell * tall * 0.85;
+          const w = cell * (0.38 + 0.25 * a), h = cell * tall * 0.75;
           const t = ((v * 7) % 1) * 0.8;
           const bR = 0.7176 + ((v > 0.6 ? 0.325 : 0.612) - 0.7176) * t;
           const bG = 0.6463 + ((v > 0.6 ? 0.401 : 0.350) - 0.6463) * t;
@@ -385,25 +382,31 @@ export class World {
             idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
           }
         } else {
-          const w = cell * (0.72 + 0.45 * a), h = cell * (0.85 + 0.65 * b);
+          // Two stacked six-sided conifer cones (matching pre-cull silhouette), merged into the static tile mesh
+          const w = cell * (0.62 + 0.4 * a), h = cell * (0.75 + 0.6 * b);
           const lat2 = uy * uy, warm = smooth(0.42, 0.12, lat2), cold = smooth(0.62, 0.78, lat2), mul = 0.75 + 0.6 * v;
           const gR = (0.0518 + (0.0154 - 0.0518) * warm), gG = (0.1482 + (0.1560 - 0.1482) * warm), gB = (0.0259 + (0.0202 - 0.0259) * warm);
           const bR = (gR + (0.0290 - gR) * cold) * mul, bG = (gG + (0.0992 - gG) * cold) * mul, bB = (gB + (0.0474 - gB) * cold) * mul;
-          const r0 = 0.5 * w;
-          const topLight = sunU * 1.6;
-          backdrop(bR * (topLight + 0.196), bG * (topLight * 0.893 + 0.300), bB * (topLight * 0.718 + 0.529), rgb);
-          const tip = emitVert(p.x, p.y, p.z, ux * h, uy * h, uz * h, rgb[0], rgb[1], rgb[2], v);
-          const ring0 = vertCount;
-          for (let k = 0; k < 4; k++) {
-            const dx = k === 0 ? 1 : k === 2 ? -1 : 0, dz = k === 1 ? 1 : k === 3 ? -1 : 0;
-            const ne = (dx * ca - dz * sa) * 0.8, ns = (dx * sa + dz * ca) * 0.8;
-            const sun = Math.max(0, ne * sunE + ns * sunS + 0.6 * sunU) * 1.6;
-            const sky = 0.56;
-            const ao = 0.55;
-            backdrop(bR * (sun + 0.28 * sky) * ao, bG * (sun * 0.893 + 0.428 * sky) * ao, bB * (sun * 0.718 + 0.755 * sky) * ao, rgb);
-            emitVert(p.x, p.y, p.z, (axX * dx + azX * dz) * r0, (axY * dx + azY * dz) * r0, (axZ * dx + azZ * dz) * r0, rgb[0], rgb[1], rgb[2], v);
+          const S = 6, topLight = sunU * 1.6;
+          for (const [y0, y1, rFrac] of [[0, 0.7, 0.5], [0.38, 1.0, 0.36]] as const) {
+            const aoTop = 0.55 + 0.45 * y1, aoBase = 0.55 + 0.45 * y0, r0 = w * rFrac;
+            backdrop(bR * (topLight + 0.196) * aoTop, bG * (topLight * 0.893 + 0.300) * aoTop, bB * (topLight * 0.718 + 0.529) * aoTop, rgb);
+            const tip = emitVert(p.x, p.y, p.z, ux * h * y1, uy * h * y1, uz * h * y1, rgb[0], rgb[1], rgb[2], v);
+            const ring0 = vertCount;
+            for (let k = 0; k < S; k++) {
+              const theta = (k / S) * Math.PI * 2, dx = Math.cos(theta), dz = Math.sin(theta);
+              const ne = (dx * ca - dz * sa) * 0.8, ns = (dx * sa + dz * ca) * 0.8;
+              const sun = Math.max(0, ne * sunE + ns * sunS + 0.6 * sunU) * 1.6;
+              const sky = 0.56;
+              backdrop(bR * (sun + 0.28 * sky) * aoBase, bG * (sun * 0.893 + 0.428 * sky) * aoBase, bB * (sun * 0.718 + 0.755 * sky) * aoBase, rgb);
+              emitVert(p.x, p.y, p.z,
+                (axX * dx + azX * dz) * r0 + ux * h * y0,
+                (axY * dx + azY * dz) * r0 + uy * h * y0,
+                (axZ * dx + azZ * dz) * r0 + uz * h * y0,
+                rgb[0], rgb[1], rgb[2], v);
+            }
+            for (let k = 0; k < S; k++) idx.push(ring0 + ((k + 1) % S), ring0 + k, tip);
           }
-          for (let k = 0; k < 4; k++) idx.push(ring0 + ((k + 1) & 3), ring0 + k, tip);
         }
       }
     }

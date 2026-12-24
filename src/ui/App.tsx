@@ -11,7 +11,7 @@ import { DetailPanel } from './cards';
 import { SimCtx, type Ctx, type Dialog } from './ctx';
 import { ConnectionDialog, costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
 import { sample, SAMPLE_MS } from './metrics';
-import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type ListId, type MapView } from './panels';
+import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
 
 /** Pacing: at 1x one game hour passes per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). The sim advances in
@@ -22,7 +22,12 @@ const MAX_TICKS_PER_FRAME = 64; // catch-up cap so a slow frame cannot snowball;
 const UI_REFRESH_MS = 200; // React panels re-render at most this often from sim ticks (player actions refresh at once)
 
 const VIEW_KEY = 'orthodrome.mapView';
-const SMAA_KEY = 'orthodrome.smaa';
+const AA_KEY = 'orthodrome.aa';
+const readAa = (): AaMode => {
+  const v = localStorage.getItem(AA_KEY);
+  if (v === 'off' || v === 'msaa' || v === 'smaa') return v;
+  return localStorage.getItem('orthodrome.smaa') === '1' ? 'smaa' : 'msaa';
+};
 const AUTOSAVE_MS = 30_000; // also saved whenever the tab is hidden, reloaded or closed
 
 export function App() {
@@ -103,7 +108,11 @@ function GameOver({ sim }: { sim: Sim }) {
   );
 }
 
-function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: string; saves: SavedRun[]; onResume(r: SavedRun): void; onDelete(key: string): void }) {
+function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: string; saves: SavedRun[]; onResume(r: SavedRun): void; onDelete(key: string): void }) {
+  const [preview, setPreview] = useState<SavedRun | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const sim = preview?.sim ?? active;
+  const intro = !active.started && !choosing && !preview;
   const globeEl = useRef<HTMLDivElement>(null);
   const perf = useRef<HTMLOutputElement>(null);
   const globe = useRef<Globe | null>(null);
@@ -115,18 +124,19 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
   const [speed, setSpeed] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const [view, setView] = useState<MapView>(() => (localStorage.getItem(VIEW_KEY) === 'satellite' ? 'satellite' : 'world'));
-  const [smaa, setSmaa] = useState(() => localStorage.getItem(SMAA_KEY) === '1');
+  const [aa, setAa] = useState<AaMode>(readAa);
+  const msaa = aa === 'msaa';
   const [assets, setAssets] = useState<WorldAssets | null>(null); // 3D world data, loaded once when first needed
   const viewpoint = useRef<Globe['viewpoint'] | null>(null);
   const ready = view === 'satellite' || !!assets;
-  const speedRef = useRef(speed);
-  speedRef.current = speed;
+  const speedRef = useRef<number | null>(speed);
+  speedRef.current = preview ? null : speed;
   const seenEvents = useRef<Seen>({ airports: 0, alarms: new Map() });
   const connect = useRef<(a: number, b: number) => void>(() => {});
 
   const select = useCallback((s: Selection) => setSel(s), []);
   const changeView = useCallback((v: MapView) => { localStorage.setItem(VIEW_KEY, v); setView(v); }, []);
-  const changeSmaa = useCallback((on: boolean) => { localStorage.setItem(SMAA_KEY, on ? '1' : '0'); setSmaa(on); }, []);
+  const changeAa = useCallback((m: AaMode) => { localStorage.setItem(AA_KEY, m); setAa(m); }, []);
   useEffect(() => {
     if (ready) return;
     loadWorld().then(setAssets, () => { setView('satellite'); setToast('3D world data not found, showing satellite images'); });
@@ -135,13 +145,13 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
   useEffect(() => {
     if (!ready) return;
     const g = new Globe(globeEl.current!, sim.airports, [...sim.countries.values()], {
-      onAirport: i => select({ kind: 'airport', i }),
+      onAirport: i => select(sim.started ? { kind: 'airport', i } : { kind: 'country', cc: sim.airports[i].cc }),
       onRoute: id => select({ kind: 'route', id }),
       onCountry: cc => { if (sim.started || sim.startCountries().includes(cc)) select({ kind: 'country', cc }); },
       onEmpty: () => select(null),
       onConnect: (a, b) => connect.current(a, b),
       quote: (from, to, km) => quote(sim, from, to, km),
-    }, view === 'world' ? assets : null, viewpoint.current);
+    }, view === 'world' ? assets : null, viewpoint.current, msaa);
     globe.current = g;
     const meter = perf.current!;
     let since = 0, frames = 0, stalls = 0, worst = 0, simMs = 0;
@@ -168,17 +178,17 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
       const gap = now - last;
       const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
       last = now;
-      if (sim.started && !sim.over && !sim.mustExpand && speedRef.current > 0) {
+      if (sim.started && !sim.over && !sim.mustExpand && speedRef.current !== null && speedRef.current > 0) {
         acc += dt * speedRef.current * GAME_HOURS_PER_SEC / STEP_HOURS; // in steps
         for (let n = 0; acc >= 1 && n < MAX_TICKS_PER_FRAME && !sim.mustExpand; n++) { sim.tick(STEP_HOURS / 24); acc -= 1; }
         acc = Math.min(acc, 1); // drop time beyond the catch-up cap instead of queueing it
       }
-      if (sim.started && sim.version !== checked) {
+      if (sim.started && speedRef.current !== null && sim.version !== checked) {
         checked = sim.version;
         if (needsAttention(sim, seenEvents.current)) setSpeed(s => Math.min(s, 1)); // stays paused when paused
       }
       g.setClock(sim.day + acc * STEP_HOURS / 24);
-      if (sim.started && now - lastSample >= SAMPLE_MS) { lastSample = now; sample(sim, now); }
+      if (sim.started && speedRef.current !== null && now - lastSample >= SAMPLE_MS) { lastSample = now; sample(sim, now); }
       if (g.profile) {
         simMs += performance.now() - start;
         frames++;
@@ -200,17 +210,17 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
     raf = requestAnimationFrame(loop);
     return () => { window.removeEventListener('keydown', toggle); cancelAnimationFrame(raf); viewpoint.current = g.viewpoint; g.dispose(); globe.current = null; };
     // `assets` arrives together with `ready` and must not rebuild the satellite globe
-  }, [sim, select, view, ready]);
+  }, [sim, select, view, ready, msaa]);
 
-  useEffect(() => { globe.current?.setSmaa(smaa); }, [sim, smaa, view, ready]);
-  useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, view, ready]);
+  useEffect(() => { globe.current?.setSmaa(aa === 'smaa'); }, [sim, aa, view, ready]);
+  useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, view, ready, msaa]);
   // Camera follows the selection (nothing selected = all unlocked airports). Runs after commit so the open detail panel is measurable.
-  useEffect(() => { globe.current?.frameSelection(sel); }, [sel, sim.started, ready]);
+  useEffect(() => { globe.current?.frameSelection(sel, intro); }, [sel, sim, active.started, intro, ready, view]);
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has('demo')) return; // starts by itself, would fill up the saves
     const save = () => {
-      if (!sim.started) return;
+      if (!active.started) return;
       try {
         if (sim.over) localStorage.removeItem(saveKey);
         else localStorage.setItem(saveKey, serialize(sim));
@@ -220,7 +230,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
     const timer = setInterval(save, AUTOSAVE_MS);
     document.addEventListener('visibilitychange', hide);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', hide); };
-  }, [sim, saveKey]);
+  }, [active, sim, saveKey]);
 
   useEffect(() => {
     if (!toast) return;
@@ -230,6 +240,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (!active.started) return;
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
       if (e.code === 'Space') { e.preventDefault(); if (!sim.mustExpand) setSpeed(s => (s ? 0 : 1)); }
       else if (e.key >= '1' && e.key <= '6') { if (!sim.mustExpand) setSpeed(SPEEDS[Number(e.key)]); }
@@ -237,7 +248,7 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [sim, dialog, sel]);
+  }, [active, sim, dialog, sel]);
 
   const act = useCallback((fn: () => unknown) => {
     const r = fn();
@@ -255,10 +266,10 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
   const ctx: Ctx = { sim, sel, select, act, dialog, setDialog };
   return (
     <SimCtx.Provider value={ctx}>
-      <div className="globe" ref={globeEl} />
-      <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} smaa={smaa} setSmaa={changeSmaa} started={sim.started} />
+      <div className="globe" inert={intro || !!preview} ref={globeEl} />
+      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} started={active.started} />}
       <output hidden ref={perf} className="perf" aria-live="off" />
-      {sim.started ? (
+      {active.started ? (
         <div className="hud">
           <div className="stage">
             <Notices />
@@ -270,10 +281,11 @@ function Game({ sim, saveKey, saves, onResume, onDelete }: { sim: Sim; saveKey: 
           <BottomBar speed={sim.mustExpand ? 0 : speed} setSpeed={setSpeed} list={list} setList={setList} />
         </div>
       ) : (
-        <StartScreen saves={saves} onResume={r => { setSel(null); onResume(r); }} onDelete={onDelete} onPreview={cc => select({ kind: 'country', cc })}
+        <StartScreen saves={saves} preview={preview} setPreview={setPreview} choosing={choosing}
+          choose={v => { setSel(null); setChoosing(v); }} onResume={r => { setPreview(null); onResume(r); }} onDelete={onDelete} onPreview={cc => select({ kind: 'country', cc })}
           onStart={(cc, ids) => { act(() => sim.startGame(cc, ids)); setSel(null); }} />
       )}
-      {sim.over && <GameOver sim={sim} />}
+      {active.over && <GameOver sim={sim} />}
       {toast && <div className="toast">{toast}</div>}
     </SimCtx.Provider>
   );
