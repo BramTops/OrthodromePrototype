@@ -17,6 +17,11 @@ export function ramp(s: SimState, i: number): number {
 export function spawnRate(w: World, s: SimState, i: number): number {
   return B.spawnK * pull(w.airports[i]) * Math.pow(1 + B.growthPerMonth, s.day / 30) * B.eraSpawn[s.era - 1];
 }
+/** Passengers/day that really appeared at `from` for `to` lately (measured; fades between passengers). */
+export function appearing(w: World, s: SimState, from: number, to: number): number {
+  const m = s.appeared.get(from * w.airports.length + to);
+  return m ? m.rate * Math.exp((m.day - s.day) / B.rateDays) : 0;
+}
 /** How often `to` is picked as a destination from `from`, relative to other destinations. */
 export function pickWeight(w: World, s: SimState, from: number, to: number): number {
   const d = distance(w, from, to);

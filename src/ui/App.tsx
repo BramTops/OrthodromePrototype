@@ -49,7 +49,7 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
   const c = to === null ? sim.connectionCost(km, sim.airports[from].runway) : sim.routeCheck(from, to);
   const why = c.reason || (sim.cash < ('cost' in c ? c.cost : c.total) ? 'Not enough cash' : '');
   const name = (i: number) => sim.airports[i].iata;
-  const demand = to === null ? 0 : sim.potential(from, to), gain = to === null ? 0 : sim.previewConnect(from, to);
+  const demand = to === null ? 0 : sim.appearing(from, to) + sim.appearing(to, from), gain = to === null ? 0 : sim.previewConnect(from, to);
   const opens = sim.upcoming.find(u => u.i === to)?.day;
   return {
     ok: !why,

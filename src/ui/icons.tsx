@@ -11,6 +11,13 @@ export const AirportIcon = () => (
   </Svg>
 );
 
+export const DestinationIcon = () => (
+  <Svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round">
+    <path d="M12 21.5C8 16.5 5.5 13 5.5 9.5a6.5 6.5 0 0 1 13 0c0 3.5-2.5 7-6.5 12z" fill="currentColor" fillOpacity={0.35} />
+    <circle cx="12" cy="9.5" r="2.2" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
 export const RouteIcon = () => (
   <Svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
     <path d="M5 18C7 8 17 8 19 18" strokeDasharray="0.1 3.2" strokeWidth={2.2} />

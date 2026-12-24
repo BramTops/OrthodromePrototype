@@ -1,5 +1,6 @@
 // Demand: how fast each open airport generates passengers and where they want to go; and the passengers themselves.
-import { fare, distance, pickWeight, ramp, random, spawnRate } from '../rules';
+import { appearing, fare, distance, pickWeight, ramp, random, spawnRate } from '../rules';
+import { B } from '../balance';
 import { join } from '../passengers';
 import type { SystemDef } from '../scheduler';
 import type { Env, Spawn } from '../state';
@@ -34,6 +35,7 @@ export const spawn: SystemDef<Env> = {
         while (lo < hi) { const mid = (lo + hi) >> 1; if (d.cum[mid] > x) hi = mid; else lo = mid + 1; }
         const dest = d.dest[lo];
         s.spawned++;
+        s.appeared.set(i * world.airports.length + dest, { rate: appearing(world, s, i, dest) + 1 / B.rateDays, day: s.day });
         join(world, s, i, { dest, fare: fare(distance(world, i, dest)), queuedAt: s.day, hops: 0 });
       }
       s.spawnLeft.set(i, left);

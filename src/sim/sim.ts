@@ -82,7 +82,9 @@ export class Sim {
   get date(): Date { return new Date(Date.UTC(1950, 0, 1) + this.state.day * 86_400_000); }
   /** A game day as a date, e.g. "12 Jan". */
   dateText(day: number): string { return new Date(Date.UTC(1950, 0, 1) + day * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
-  /** Passengers/day between two airports, both directions, once the demand of both has built up. */
+  /** Passengers/day that really appeared at `from` for `to` lately. */
+  appearing(from: number, to: number): number { return R.appearing(this.world, this.state, from, to); }
+  /** Passengers/day between two airports, both directions, once the demand of both has built up. For scripts: hidden from the player. */
   potential(a: number, b: number): number {
     const one = (from: number, to: number) => {
       const w = R.pickWeight(this.world, this.state, from, to), d = this.state.spawn.get(from);

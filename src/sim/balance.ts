@@ -29,7 +29,7 @@ export const B = {
   capacity: { M: [500, 1000, 2000], L: [1500, 3000, 6000] }, // travellers/day; only picks the airport's 3D model, queueSoft is what counts in play
   capUpgrade: [200_000, 500_000],
   queueSoft: { M: [50, 100, 200], L: [100, 200, 400] }, // soft cap per queue (each connection, and the one without a connection), per capacity level; more can wait, but that is overflow
-  rateDays: 0.5, // time constant of the measured per-route/per-plane rates (travellers, revenue per day)
+  rateDays: 2.5, // time constant of all measured rates (travellers, demand, revenue per day); owner: average of the last 5 days (an exponential average is as smooth as a plain one over twice its time constant)
   repStart: 50,
   overflowGraceDays: 3, // a queue may overflow this long before it costs reputation; the clock runs back at the same speed below the cap
   repDrain: 0.25, // points/day per queue in sustained overflow, plus repDrainExcess per 100% above the cap (up to 300%), up to doubled over another grace period

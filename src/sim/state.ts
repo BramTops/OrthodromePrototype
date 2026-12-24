@@ -70,6 +70,7 @@ export interface SimState {
   queues: Map<number, Queue>; // [reroute, spawn, ops] route id * 2 + dir -> queue at that leg's origin; `over` by reputation
   unrouted: Map<number, Queue>; // [reroute, spawn, ops] airport -> people whose destination cannot be reached from here
   spawned: number; // [spawn] passengers so far
+  appeared: Map<number, { rate: number; day: number }>; // [spawn] from * airports + to -> new passengers per day (measured), as of `day`
   delivered: { total: number; rate: number }; // [ops] passengers that reached their destination, and per day (measured)
   routeStats: Map<number, RouteStats>; // [economy] published per-route view
   daily: { revenue: number; cost: number }; // [economy] rates per day; revenue is measured
@@ -92,7 +93,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     opened: new Map(), upcoming: [], growth: 0, mustExpand: false,
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,
     routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
-    spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, delivered: { total: 0, rate: 0 },
+    spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },
     planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0 }, earned: 0, rosters: new Map(),
     reputation: repStart, repRate: 0, over: false,

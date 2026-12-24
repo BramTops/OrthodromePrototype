@@ -1,9 +1,10 @@
-// Real-time values of the bars, with their lowest and highest value over the last 4.5 minutes and a 60-second trend. UI only;
+// Real-time values of the bars, with their lowest and highest value over the last minutes and a 60-second trend. UI only;
 // the sim keeps no history. Sampled from the game loop, also while paused (values then hold steady).
 import type { Sim } from '../sim/sim';
 
 export const SAMPLE_MS = 200;
 const RANGE_MS = 270_000; // owner: 4.5 real minutes (+50% from 3 min)
+const QUEUE_RANGE_MS = 90_000; // owner: the marks of queue bars must let go of an old peak sooner
 const TREND_MS = 60_000;
 const RECENT_MS = 5_000; // "now" side of the trend, smoothed over a few samples
 const BUCKET_MS = 1_000; // samples are merged per second, keeping their extremes
@@ -43,6 +44,7 @@ export function sample(sim: Sim, now: number) {
       push(`c${o.route}.${i}.queue`, now, o.queue);
       push(`c${o.route}.${i}.demand`, now, o.demand);
     }
+    push(`u${i}.queue`, now, alone);
     push(`a${i}.queue`, now, q);
     push(`a${i}.max`, now, max);
     push(`a${i}.demand`, now, demand);
@@ -61,13 +63,14 @@ export function cur(key: string, fallback = 0): number {
   return h ? h[h.length - 1] : fallback;
 }
 
-/** Lowest and highest value over the last 4.5 minutes. */
-export function range(key: string): { min: number; max: number } | null {
+/** Lowest and highest value over the last `minutes` (shorter for queues). */
+export function range(key: string): { min: number; max: number; minutes: number } | null {
   const h = hist.get(key);
   if (!h) return null;
+  const ms = key.endsWith('.queue') ? QUEUE_RANGE_MS : RANGE_MS;
   let min = Infinity, max = -Infinity;
-  for (let k = 0; k < h.length; k += STRIDE) { min = Math.min(min, h[k + 1]); max = Math.max(max, h[k + 2]); }
-  return { min, max };
+  for (let k = h.length - STRIDE; k >= 0 && (max === -Infinity || h[k] >= lastSeen - ms); k -= STRIDE) { min = Math.min(min, h[k + 1]); max = Math.max(max, h[k + 2]); }
+  return { min, max, minutes: ms / 60_000 };
 }
 
 /** -1 / 0 / 1: shrinking, steady or growing over the last 60 seconds. Steady = moved less than 2% of the bar's scale. */

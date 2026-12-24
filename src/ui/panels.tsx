@@ -4,15 +4,16 @@ import { money, num } from '../sim/types';
 import { B } from '../sim/balance';
 import type { Sim } from '../sim/sim';
 import type { Route } from '../sim/state';
-import { airportBars, Bar, BARS, routeBars, SpecBar, type Spec } from './Bar';
+import { airportBars, Bar, BARS, destinationBars, routeBars, SpecBar, type QueueRow, type Spec } from './Bar';
 import { useGame } from './ctx';
+import { range } from './metrics';
 import { SortTable, type Col } from './dialogs';
-import { AirportIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon } from './icons';
+import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon } from './icons';
 
 export const ERA_NAMES = ['', 'Propeller era', 'Jet age'];
 export const SPEEDS = [0, 1, 5, 20, 60, 240]; // keys: Space pauses, 1-5 pick the non-zero speeds
 
-export type ListId = 'routes' | 'airports';
+export type ListId = 'routes' | 'airports' | 'destinations';
 export type MapView = 'world' | 'satellite';
 
 /** Bar along the bottom: lists (they pop out above the bar), management (dialogs), company figures, time. */
@@ -22,6 +23,7 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
   const lists = {
     routes: { icon: <RouteIcon />, title: 'Connections', count: sim.routes.length },
     airports: { icon: <AirportIcon />, title: 'Airports', count: sim.unlocked.size },
+    destinations: { icon: <DestinationIcon />, title: 'Destinations', count: outgoingQueues(sim).length },
   };
   const manage = [
     { kind: 'expand', icon: <ExpandIcon />, title: 'Expand' },
@@ -47,12 +49,12 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
           ))}
         </nav>
         <span className="gap" />
-        <Stat label="Travellers" value={`${num(sim.state.delivered.rate)}/d`} title={`Travellers reaching their destination per day · ${num(sim.state.delivered.total)} so far`} />
+        <Stat label="Travellers" value={`${num(sim.state.delivered.rate)}/d`} title={`Travellers reaching their destination per day (average of the last 5 days) · ${num(sim.state.delivered.total)} so far`} />
         <Stat label="Connected airports" value={`${num(sim.connected)} of ${num(sim.unlocked.size)}`} title={`Your score: open airports in your largest connected network · best this run ${num(sim.best)} · personal best on this world ${num(personalBest(sim))} · world seed ${sim.seed}`} />
         <div className="well stat rep"><small>Reputation</small>
           <Bar v={sim.reputation} of={100} fmt={v => v.toFixed(0)} k="reputation" tone={sim.reputation < 25 ? 'bad' : sim.reputation < 45 ? 'warn' : 'ok'}
             title={`Falls while a queue is over its limit for more than ${B.overflowGraceDays} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></div>
-        <Stat label="Profit" value={`${money(profit)}/d`} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day" />
+        <Stat label="Profit" value={`${money(profit)}/d`} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
         <Stat label="Cash" value={money(sim.cash)} tone={sim.cash < 0 ? 'bad' : ''} />
         <Stat label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
         <div className="well speeds" title="Space: pause, 1-5: speed (1× = 1 game hour per 8 seconds)">
@@ -120,13 +122,13 @@ function Stat({ label, value, tone = '', title }: { label: string; value: string
   return <div className="well stat" title={title}><small>{label}</small><b className={tone}>{value}</b></div>;
 }
 
-const KIND = { routes: 'route', airports: 'airport' } as const;
-const lastBar: Record<ListId, string> = { routes: 'thr', airports: 'queue' }; // kept while a list is closed
+const KIND = { routes: 'route', airports: 'airport', destinations: 'destination' } as const;
+const lastBar: Record<ListId, string> = { routes: 'thr', airports: 'queue', destinations: 'queue' }; // kept while a list is closed
 
 /** One list, above its dock. Shows one of its title-card bars, picked with the toggle in the header. */
 function ListPopout({ id, icon, title, count, onClose }: { id: ListId; icon: ReactNode; title: string; count: number; onClose(): void }) {
   const [bar, setBar] = useState(lastBar[id]);
-  const Table = { routes: RoutesTable, airports: AirportsTable }[id];
+  const Table = { routes: RoutesTable, airports: AirportsTable, destinations: DestinationsTable }[id];
   return (
     <div className="panel left pane">
       <div className="panel-head">
@@ -141,11 +143,11 @@ function ListPopout({ id, icon, title, count, onClose }: { id: ListId; icon: Rea
   );
 }
 
-/** The picked title-card bar as a sortable column (sorted by fill, so relative and absolute bars sort alike). */
+/** The picked title-card bar as a sortable column (sorted by its highest recent value (the right mark), as a share of the bar, so relative and absolute bars sort alike). */
 function barCol<T>(bar: string, spec: (r: T) => Spec[]): Col<T> {
   const get = (r: T) => spec(r).find(s => s.id === bar)!;
   const label = Object.values(BARS).flat().find(b => b.id === bar)?.label ?? bar;
-  return { key: 'bar', label, num: true, value: r => { const s = get(r); return s.of > 0 ? s.v / s.of : 0; }, render: r => <SpecBar s={get(r)} label={false} /> };
+  return { key: 'bar', label, num: true, value: r => { const s = get(r); return s.of > 0 ? (range(s.k)?.max ?? s.v) / s.of : 0; }, render: r => <SpecBar s={get(r)} label={false} /> };
 }
 
 function RoutesTable({ bar }: { bar: string }) {
@@ -167,5 +169,24 @@ function AirportsTable({ bar }: { bar: string }) {
     active={i => sel?.kind === 'airport' && sel.i === i} alert={i => over.get(i) === 'drain'} onRow={i => select({ kind: 'airport', i })} cols={[
       { key: 'ap', label: 'Airport', value: i => sim.airports[i].iata, render: i => <div className="row-label" title={sim.airports[i].name}>{sim.airports[i].iata} <span className="dim">{sim.airports[i].city}</span>{opens(i) !== undefined && <small>opens {sim.dateText(opens(i)!)}</small>}</div> },
       barCol(bar, i => airportBars(sim, i, over.get(i))),
+    ]} />;
+}
+
+/** Every queue of every open airport: one per operating connection, and the people without a connection if there are any. */
+const outgoingQueues = (sim: Sim): QueueRow[] => [...sim.unlocked].flatMap(from => {
+  const { n, level } = sim.stranded(from);
+  return [...sim.outgoing(from).filter(o => sim.unlocked.has(o.to)).map(o => ({ ...o, from })), ...(n ? [{ from, queue: n, level }] : [])];
+});
+
+/** One row per queue, so a single full one stands out (the airport list shows all queues of an airport together). */
+function DestinationsTable({ bar }: { bar: string }) {
+  const { sim, sel, select } = useGame();
+  const ap = sim.airports, to = (r: QueueRow) => (r.to === undefined ? undefined : ap[r.to]);
+  return <SortTable<QueueRow> rows={outgoingQueues(sim)} initial="bar" rowKey={r => `${r.route}.${r.from}`} empty="No connections yet. Drag from one airport to another on the map."
+    active={r => (r.route === undefined ? sel?.kind === 'airport' && sel.i === r.from : sel?.kind === 'route' && sel.id === r.route)} alert={r => r.level === 'drain'}
+    onRow={r => select(r.route === undefined ? { kind: 'airport', i: r.from } : { kind: 'route', id: r.route })} cols={[
+      { key: 'dest', label: 'From → to', value: r => `${ap[r.from].iata}-${to(r)?.iata ?? ''}`, render: r => (
+        <div className="row-label" title={`${ap[r.from].name} → ${to(r)?.name ?? 'no connection to where these people want to go'}`}>{ap[r.from].iata} <span className="dim">→</span> {to(r)?.iata} <span className="dim">{to(r)?.city ?? 'no connection'}</span></div>) },
+      barCol(bar, r => destinationBars(sim, r)),
     ]} />;
 }

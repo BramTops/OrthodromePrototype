@@ -67,6 +67,7 @@ button, input, select { font: inherit; color: inherit; }
 .tool:hover { background: rgba(255, 255, 255, 0.08); }
 .tool.on { background: rgba(76, 201, 240, 0.22); }
 .tool.airports .ico { color: #ffb45c; }
+.tool.destinations .ico { color: #ff8fa3; }
 .tool.expand .ico { color: #7ddc84; }
 .tool.research .ico { color: #bba4ff; }
 .strip { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 10px; background: #1a2638; }
@@ -78,7 +79,7 @@ button, input, select { font: inherit; color: inherit; }
 .speeds button:hover { color: #fff; }
 .speeds button.on { background: var(--accent); color: #04202b; font-weight: 600; }
 .stat { flex-direction: column; align-items: flex-start; justify-content: center; padding: 0 12px; min-width: 84px; line-height: 1.2; white-space: nowrap; }
-@media (max-width: 1580px) { .tool .name { display: none; } } /* icons with counts; the name is in the tooltip */
+@media (max-width: 1740px) { .tool .name { display: none; } } /* icons with counts; the name is in the tooltip */
 @media (max-width: 1240px) { .strip { flex-wrap: wrap; } .strip .gap { flex: 0 0 100%; } .stat { flex: 1; } }
 .stat small, .kv small { color: var(--dim); font-size: 12px; }
 .stat b { font-variant-numeric: tabular-nums; }
@@ -141,7 +142,7 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .row-value { font-variant-numeric: tabular-nums; }
 .rate { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
 .rate small { color: var(--dim); font-size: 12px; min-width: 34px; }
-/* Progress bar: live width in 1% steps; `s` = band between the lowest and highest value of the last 4.5 minutes */
+/* Progress bar: live width in 1% steps; `s` = band between the lowest and highest value of the last minutes (metrics.ts) */
 .pbar { position: relative; display: inline-block; width: 64px; height: 14px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); overflow: hidden; flex: none; }
 .pbar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); transition: width 0.2s linear; }
 .pbar s { position: absolute; top: 0; bottom: 0; min-width: 2px; margin-right: -1px; background: rgba(255, 255, 255, 0.16); border: solid #fff; border-width: 0 2px; }

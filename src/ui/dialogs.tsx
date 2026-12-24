@@ -67,7 +67,7 @@ export function ConnectionDialog({ from }: { from: number }) {
   const rows = [...sim.unlocked, ...sim.upcoming.map(u => u.i)].map(i => sim.airports[i])
     .filter(b => b.i !== from && !sim.routes.some(r => (r.a === from && r.b === b.i) || (r.b === from && r.a === b.i)))
     .filter(b => !q || `${b.iata} ${b.city} ${b.name} ${sim.countries.get(b.cc)?.name}`.toLowerCase().includes(q.toLowerCase()))
-    .map(b => ({ b, demand: sim.potential(from, b.i), gain: sim.previewConnect(from, b.i), opens: sim.upcoming.find(u => u.i === b.i)?.day, chk: sim.routeCheck(from, b.i) }));
+    .map(b => ({ b, demand: sim.appearing(from, b.i) + sim.appearing(b.i, from), gain: sim.previewConnect(from, b.i), opens: sim.upcoming.find(u => u.i === b.i)?.day, chk: sim.routeCheck(from, b.i) }));
   const open = (b: number) => act(() => {
     const id = sim.openRoute(from, b);
     if (typeof id === 'string') return id;
@@ -84,7 +84,7 @@ export function ConnectionDialog({ from }: { from: number }) {
       <SortTable rows={rows} initial="demand" rowKey={r => r.b.i} cols={[
         { key: 'dest', label: 'Destination', value: r => r.b.iata, render: r => <><b>{r.b.iata}</b> {r.b.city} <span className="dim">{sim.countries.get(r.b.cc)?.name}{r.opens !== undefined && ` · opens ${sim.dateText(r.opens)}`}</span></> },
         { key: 'dist', label: 'Distance', num: true, value: r => r.chk.dist, render: r => `${num(r.chk.dist)} km` },
-        { key: 'demand', label: 'Demand / day', title: 'People a day travelling between the two airports, both directions', num: true, value: r => r.demand, render: r => r.demand ? num(r.demand) : <span className="dim">–</span> },
+        { key: 'demand', label: 'Demand / day', title: 'New passengers a day between the two airports, both directions (average of the last 5 days)', num: true, value: r => r.demand, render: r => r.demand ? num(r.demand) : <span className="dim">–</span> },
         { key: 'gain', label: 'Score', title: 'Change in connected airports', num: true, value: r => r.gain,
           render: r => r.gain ? <span className="good">{airportsDelta(r.gain)}</span> : <span className="dim">–</span> },
         { key: 'runway', label: 'Runway', num: true, value: r => r.b.runway, render: r => `${num(r.b.runway)} m` },

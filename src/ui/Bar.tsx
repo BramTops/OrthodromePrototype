@@ -4,12 +4,12 @@ import { money, num } from '../sim/types';
 import { cur, range, trend } from './metrics';
 
 /** Progress bar (1% steps) with the live value it is calculated from. With `k` (its metric) also the lowest and highest
- *  value of the last 4.5 minutes as a band with two marks, and the 60-second trend. Negative values show an empty bar. */
+ *  value of the last minutes as a band with two marks, and the 60-second trend. Negative values show an empty bar. */
 export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of: number; fmt(v: number): string; k?: string; label?: string; title?: string; tone?: string }) {
   const pos = (x: number) => of > 0 ? Math.max(0, Math.min(100, Math.round((x / of) * 100))) : 0;
   const pct = pos(v), t = k ? trend(k, of) : null, r = k ? range(k) : null;
   return (
-    <span className="rate" title={(title ?? `${pct}%`) + (r ? `\nLast 4.5 minutes: ${fmt(r.min)} to ${fmt(r.max)}` : '')}>
+    <span className="rate" title={(title ?? `${pct}%`) + (r ? `\nLast ${r.minutes} minutes: ${fmt(r.min)} to ${fmt(r.max)}` : '')}>
       {label && <small>{label}</small>}
       <span className={'pbar ' + tone}>
         <i style={{ width: `${pct}%` }} />
@@ -34,6 +34,7 @@ export interface Spec { id: string; label: string; v: number; of: number; fmt(v:
 export const BARS = {
   airport: [{ id: 'queue', label: 'Queue' }, { id: 'demand', label: 'Demand' }],
   route: [{ id: 'thr', label: 'Throughput' }, { id: 'profit', label: 'Profit' }],
+  destination: [{ id: 'queue', label: 'Queue' }],
 } as const;
 
 const perDay = (v: number) => `${num(v)}/d`;
@@ -48,16 +49,27 @@ export function airportBars(sim: Sim, i: number, level?: 'over' | 'drain'): Spec
     { id: 'queue', label: 'Queue', v: q, of: max, fmt: num, k: `a${i}.queue`, tone: levelTone(level),
       title: `${num(q)} people waiting, room for ${num(max)} over all queues${level ? '; at least one queue is over its limit' : ''}` },
     { id: 'demand', label: 'Demand', v: d, of: scale([...sim.unlocked].map(u => cur(`a${u}.demand`)), FLOOR.airportDemand), fmt: perDay, k: `a${i}.demand`,
-      title: `${num(d)} people a day join the queues for your connections (transfers included), relative to your other airports` },
+      title: `${num(d)} people a day join the queues for your connections (transfers included, average of the last 5 days), relative to your other airports` },
+  ];
+}
+
+/** One queue at airport `from`: for a connection, or (without `route`) the people without one. */
+export interface QueueRow { from: number; to?: number; route?: number; queue: number; level: 'ok' | 'over' | 'drain' }
+
+export function destinationBars(sim: Sim, o: QueueRow): Spec[] {
+  const k = o.route === undefined ? `u${o.from}.queue` : `c${o.route}.${o.from}.queue`, q = cur(k, o.queue), soft = sim.queueSoft(o.from);
+  return [
+    { id: 'queue', label: 'Queue', v: q, of: soft, fmt: num, k, tone: levelTone(o.level),
+      title: `${num(q)} waiting, room for ${num(soft)}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}` },
   ];
 }
 
 export function routeBars(sim: Sim, id: number): Spec[] {
   return [
     { id: 'thr', label: 'Throughput', v: cur(`r${id}.thr`), of: scale(sim.routes.map(r => cur(`r${r.id}.thr`)), FLOOR.routePax), fmt: perDay, k: `r${id}.thr`,
-      title: 'Travellers per day, relative to your other connections' },
+      title: 'Travellers per day (average of the last 5 days), relative to your other connections' },
     { id: 'profit', label: 'Profit', v: cur(`r${id}.profit`), of: scale(sim.routes.map(r => cur(`r${r.id}.profit`)), FLOOR.routeProfit), fmt: moneyPerDay, k: `r${id}.profit`,
-      title: 'Profit per day, relative to your other connections' },
+      title: 'Profit per day (income averaged over the last 5 days), relative to your other connections' },
   ];
 }
 
@@ -67,7 +79,7 @@ export function planeBars(sim: Sim, p: Plane): Spec[] {
     { id: 'load', label: 'Load', v: cur(`p${p.id}.load`), of: seats, fmt: v => `${num(v)}/${seats}`, k: `p${p.id}.load`,
       title: 'Travellers on the last departure, relative to its seats' },
     { id: 'profit', label: 'Profit', v: cur(`p${p.id}.profit`), of: scale(sim.planes.map(x => cur(`p${x.id}.profit`)), FLOOR.planeProfit), fmt: moneyPerDay, k: `p${p.id}.profit`,
-      title: 'Profit per day, relative to your other planes' },
+      title: 'Profit per day (income averaged over the last 5 days), relative to your other planes' },
   ];
 }
 

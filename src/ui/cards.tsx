@@ -62,13 +62,11 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   const unlocked = sim.unlocked.has(i);
   const lvl = sim.capLevel.get(i) ?? 1;
   const level = sim.overflowing().get(i), opens = sim.upcoming.find(u => u.i === i)?.day;
-  // Destinations: open airports only. Served = an outgoing connection (with its queue) exists.
   const out = unlocked ? sim.outgoing(i) : [];
-  const served = new Set(out.map(o => o.to));
   const stranded = sim.stranded(i), soft = sim.queueSoft(i);
-  const open = main && unlocked ? [...sim.unlocked].filter(o => o !== i && !served.has(o))
-    .map(o => ({ o, demand: sim.potential(i, o) / 2 })).sort((x, y) => y.demand - x.demand).slice(0, 15) : [];
-  const dScale = scale([...out.map(o => cur(`c${o.route}.${i}.demand`, o.demand)), ...open.map(x => x.demand)], FLOOR.destDemand);
+  const dests = main && unlocked ? [...sim.unlocked].filter(o => o !== i)
+    .map(o => ({ o, demand: sim.appearing(i, o) })).sort((x, y) => y.demand - x.demand) : [];
+  const dScale = scale([...out.map(o => cur(`c${o.route}.${i}.demand`, o.demand)), ...dests.map(x => x.demand)], FLOOR.destDemand);
   const row = (o: number, bars: ReactNode) => (
     <div key={o} className="drow" onClick={() => select({ kind: 'airport', i: o })}>
       <span className="row-label">{sim.airports[o].iata} <span className="dim">{sim.airports[o].city}</span></span>{bars}
@@ -99,15 +97,15 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
             {out.length ? [...out].sort((x, y) => y.demand - x.demand).map(o => {
               const d = cur(`c${o.route}.${i}.demand`, o.demand), q = cur(`c${o.route}.${i}.queue`, o.queue);
               return row(o.to, <>
-                <Bar v={d} of={dScale} fmt={v => `${num(v)}/d`} k={`c${o.route}.${i}.demand`} title="People a day joining this queue (transfers included), relative to the other connections" />
+                <Bar v={d} of={dScale} fmt={v => `${num(v)}/d`} k={`c${o.route}.${i}.demand`} title="People a day joining this queue (transfers included, average of the last 5 days), relative to the other connections" />
                 <Bar v={q} of={soft} fmt={num} k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} />
               </>);
             }) : <span className="dim">None yet.</span>}
           </div>
-          {open.length > 0 && <>
-            <h4>No direct connection <span className="dim">people / day</span></h4>
+          {dests.length > 0 && <>
+            <h4>Demand per destination <span className="dim">new passengers / day</span></h4>
             <div className="demand">
-              {open.map(x => row(x.o, <Bar v={x.demand} of={dScale} fmt={v => `${num(v)}/d`} title="People a day who want to go there, by whatever way" />))}
+              {dests.map(x => row(x.o, <Bar v={x.demand} of={dScale} fmt={v => `${num(v)}/d`} title="New passengers a day here who want to go there, connected or not (average of the last 5 days)" />))}
             </div>
           </>}
         </>
