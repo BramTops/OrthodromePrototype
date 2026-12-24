@@ -1,5 +1,5 @@
 export interface Airport {
-  i: number; iata: string; name: string; city: string; cc: string;
+  i: number; iata: string; name: string; city: string; shortName: string; cc: string;
   lat: number; lon: number; large: boolean; runway: number; pop: number;
 }
 

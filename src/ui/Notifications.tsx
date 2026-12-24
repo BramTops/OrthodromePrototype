@@ -73,7 +73,7 @@ export function Notifications() {
             onAnimationEnd={e => { if (n.leaving && e.target === e.currentTarget) setItems(list => list.filter(x => x.id !== n.id)); }}>
             <div className={'notification ' + n.kind}>
               <button className="open" title={`Select ${a.name}`} onClick={() => select({ kind: 'airport', i: n.i })}>
-                <AirportIcon /><b>{a.iata}</b> {a.city}{' '}
+                <AirportIcon /><b>{a.iata}</b> {a.shortName}{' '}
                 {n.kind === 'soon' ? <>opens {sim.dateText(n.day!)} <span className="dim">in {Math.max(1, Math.ceil(n.day! - sim.day))} d</span></>
                   : n.kind === 'over' ? 'has a queue over its limit' : 'is losing you reputation'}
               </button>

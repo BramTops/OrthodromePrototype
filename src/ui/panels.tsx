@@ -175,7 +175,7 @@ function AirportsTable({ bar }: { bar: string }) {
   const over = sim.overflowing(), opens = (i: number) => sim.upcoming.find(u => u.i === i)?.day;
   return <SortTable<number> rows={[...sim.unlocked, ...sim.upcoming.map(u => u.i)]} initial="bar" rowKey={i => i} empty="No airports"
     active={i => sel?.kind === 'airport' && sel.i === i} alert={i => over.get(i)} onRow={i => select({ kind: 'airport', i })} cols={[
-      { key: 'ap', label: 'Airport', value: i => sim.airports[i].iata, render: i => <div className="row-label" title={sim.airports[i].name}>{sim.airports[i].iata} <span className="dim">{sim.airports[i].city}</span>{opens(i) !== undefined && <small>opens {sim.dateText(opens(i)!)}</small>}</div> },
+      { key: 'ap', label: 'Airport', value: i => sim.airports[i].iata, render: i => <div className="row-label" title={sim.airports[i].name}>{sim.airports[i].iata} <span className="dim">{sim.airports[i].shortName}</span>{opens(i) !== undefined && <small>opens {sim.dateText(opens(i)!)}</small>}</div> },
       barCol(bar, i => airportBars(sim, i, over.get(i))),
     ]} />;
 }
@@ -194,7 +194,7 @@ function DestinationsTable({ bar }: { bar: string }) {
     active={r => (r.route === undefined ? sel?.kind === 'airport' && sel.i === r.from : sel?.kind === 'route' && sel.id === r.route)} alert={r => r.level}
     onRow={r => select(r.route === undefined ? { kind: 'airport', i: r.from } : { kind: 'route', id: r.route })} cols={[
       { key: 'dest', label: 'From → to', value: r => `${ap[r.from].iata}-${to(r)?.iata ?? ''}`, render: r => (
-        <div className="row-label" title={`${ap[r.from].name} → ${to(r)?.name ?? 'no connection to where these people want to go'}`}>{ap[r.from].iata} <span className="dim">→</span> {to(r)?.iata} <span className="dim">{to(r)?.city ?? 'no connection'}</span></div>) },
+        <div className="row-label" title={`${ap[r.from].name} → ${to(r)?.name ?? 'no connection to where these people want to go'}`}>{ap[r.from].iata} <span className="dim">→</span> {to(r)?.iata} <span className="dim">{to(r)?.shortName ?? 'no connection'}</span></div>) },
       barCol(bar, r => destinationBars(sim, r)),
     ]} />;
 }

@@ -68,7 +68,7 @@ export function ConnectionDialog({ from }: { from: number }) {
   // Open and announced airports; a connection to an announced one starts operating when it opens
   const rows = [...sim.unlocked, ...sim.upcoming.map(u => u.i)].map(i => sim.airports[i])
     .filter(b => b.i !== from && !sim.routes.some(r => (r.a === from && r.b === b.i) || (r.b === from && r.a === b.i)))
-    .filter(b => !q || `${b.iata} ${b.city} ${b.name} ${sim.countries.get(b.cc)?.name}`.toLowerCase().includes(q.toLowerCase()))
+    .filter(b => !q || `${b.iata} ${b.shortName} ${b.city} ${b.name} ${sim.countries.get(b.cc)?.name}`.toLowerCase().includes(q.toLowerCase()))
     .map(b => ({ b, demand: sim.appearing(from, b.i) + sim.appearing(b.i, from), gain: sim.previewConnect(from, b.i), opens: sim.upcoming.find(u => u.i === b.i)?.day, chk: sim.routeCheck(from, b.i) }));
   const open = (b: number) => act(() => {
     const id = sim.openRoute(from, b);
@@ -78,13 +78,13 @@ export function ConnectionDialog({ from }: { from: number }) {
     return null;
   });
   return (
-    <Modal wide title={<>New connection from {A.iata} <span className="dim">{A.city}</span></>} onClose={() => setDialog(null)}>
+    <Modal wide title={<>New connection from {A.iata} <span className="dim">{A.shortName}</span></>} onClose={() => setDialog(null)}>
       <div className="toolbar">
         <input autoFocus placeholder="Filter destinations…" value={q} onChange={e => setQ(e.target.value)} />
         <span className="dim">Reach of your best aircraft: {num(sim.reach())} km · cash {money(sim.cash)}</span>
       </div>
       <SortTable rows={rows} initial="demand" rowKey={r => r.b.i} cols={[
-        { key: 'dest', label: 'Destination', value: r => r.b.iata, render: r => <><b>{r.b.iata}</b> {r.b.city} <span className="dim">{sim.countries.get(r.b.cc)?.name}{r.opens !== undefined && ` · opens ${sim.dateText(r.opens)}`}</span></> },
+        { key: 'dest', label: 'Destination', value: r => r.b.iata, render: r => <><b>{r.b.iata}</b> {r.b.shortName} <span className="dim">{sim.countries.get(r.b.cc)?.name}{r.opens !== undefined && ` · opens ${sim.dateText(r.opens)}`}</span></> },
         { key: 'dist', label: 'Distance', num: true, value: r => r.chk.dist, render: r => `${num(r.chk.dist)} km` },
         { key: 'demand', label: 'Demand / day', title: 'New passengers a day between the two airports, both directions (average of the last 5 days)', num: true, value: r => r.demand, render: r => r.demand ? num(r.demand) : <span className="dim">–</span> },
         { key: 'gain', label: 'Score', title: 'Change in connected airports', num: true, value: r => r.gain,
@@ -171,7 +171,7 @@ export function ExpandDialog() {
     <Modal wide title="Expand" onClose={() => setDialog(null)}>
       <div className="toolbar">
         <button className="btn primary" disabled={!sim.canOpenNext()} title={sim.canOpenNext() ? 'Opens right away instead of on its planned date' : 'No airports left to open in your countries'} onClick={openNext}>
-          {next ? `Open ${next.city} (${next.iata}) now` : 'Open next airport now'}</button>
+          {next ? `Open ${next.shortName} (${next.iata}) now` : 'Open next airport now'}</button>
         <span className="dim">Nearest countries in reach of your aircraft. Others can be unlocked from the map{sim.mustExpand && '. Your next country is free'}</span>
       </div>
       <SortTable rows={rows} initial="km" asc rowKey={r => r.cc} onRow={r => select({ kind: 'country', cc: r.cc })} empty="No countries in reach" cols={[

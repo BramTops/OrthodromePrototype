@@ -71,11 +71,11 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   const dScale = scale([...out.map(o => cur(`c${o.route}.${i}.demand`, o.demand)), ...dests.map(x => x.demand)], FLOOR.destDemand);
   const row = (o: number, bars: ReactNode, to: Selection = { kind: 'airport', i: o }) => (
     <div key={o} className="drow" onClick={() => select(to)}>
-      <span className="row-label">{sim.airports[o].iata} <span className="dim">{sim.airports[o].city}</span></span>{bars}
+      <span className="row-label">{sim.airports[o].iata} <span className="dim">{sim.airports[o].shortName}</span></span>{bars}
     </div>
   );
   return (
-    <Item main={main} to={{ kind: 'airport', i }} icon={<AirportIcon />} title={<>{a.iata} <span className="dim">{a.city}</span></>}
+    <Item main={main} to={{ kind: 'airport', i }} icon={<AirportIcon />} title={<>{a.iata} <span className="dim">{a.shortName}</span></>}
       bars={!unlocked ? undefined : main ? [airportPaxBar(sim, i), airportGatesBar(sim, i)] : airportBars(sim, i, level)}>
       {level && <p className={'alarm ' + level}>{level === 'drain' ? 'Overflowing for too long: this costs reputation' : 'A queue is over its limit. This costs reputation if it lasts'}
         {main && '. Add planes to the full connection, or open one that lets people skip it'}.</p>}
@@ -217,7 +217,7 @@ function CountryItem({ cc }: { cc: string }) {
         <div className="demand">
           {shown.map(a => (
             <div key={a.i} className="drow" onClick={() => select({ kind: 'airport', i: a.i })}>
-              <span>{a.iata} <span className="dim">{a.city}</span></span>
+              <span>{a.iata} <span className="dim">{a.shortName}</span></span>
               <span className="dim">{a.large ? 'Large' : 'Medium'}</span>
               <span className="dim">{a.pop.toFixed(1)}M</span>
               <span>{sim.unlocked.has(a.i) ? <span className="good">open</span>

@@ -980,7 +980,7 @@ export class Globe {
     let html = '';
     if (ap >= 0) {
       const a = this.airports[ap];
-      html = `<b>${a.iata}</b> ${a.city || a.name}<br><span>${a.name}</span>${this.sim?.unlocked.has(ap) ? '<br><span>Drag to another airport to connect</span>' : ''}`;
+      html = `<b>${a.iata}</b> ${a.shortName || a.name}<br><span>${a.name}</span>${this.sim?.unlocked.has(ap) ? '<br><span>Drag to another airport to connect</span>' : ''}`;
     } else {
       const rt = this.pickRoute(x, y);
       const r = rt !== null ? this.sim?.routes.find(q => q.id === rt) : undefined;

@@ -81,8 +81,61 @@ for i in sorted(range(len(cands)), key=lambda i: -cands[i]['pop']):
     if len(chosen) >= MAX_AIRPORTS:
         break
     chosen.add(i)
+# Prefer familiar destinations and distinguish airports serving the same city.
+CITY_LABELS = {
+    'GEA': "Nouméa Magenta", 'LUK': "Cincinnati Lunken", 'WSI': "Western Sydney",
+    'ADB': "İzmir", 'ADJ': "Amman Marka", 'AEP': "Buenos Aires Newbery", 'AMM': "Amman Queen Alia",
+    'ARN': "Stockholm Arlanda", 'ATH': "Athens", 'AVV': "Avalon", 'BFI': "Seattle Boeing Field",
+    'BGY': "Milan Bergamo", 'BKK': "Bangkok Suvarnabhumi", 'BRC': "Bariloche", 'BRU': "Brussels",
+    'BSL': "Basel", 'BWA': "Bhairahawa", 'CDG': "Paris Charles de Gaulle", 'CEB': "Cebu",
+    'CFU': "Corfu", 'CGH': "São Paulo Congonhas", 'CGK': "Jakarta Soekarno-Hatta", 'CGN': "Cologne",
+    'CHG': "Chaoyang", 'CIA': "Rome Ciampino", 'CMB': "Colombo Bandaranaike",
+    'CTS': "Sapporo Chitose", 'CTU': "Chengdu Shuangliu", 'CXR': "Nha Trang",
+    'DAL': "Dallas Love Field", 'DCA': "Washington National", 'DME': "Moscow Domodedovo",
+    'DMK': "Bangkok Don Mueang", 'DPS': "Bali", 'DWC': "Dubai Al Maktoum", 'DXN': "Noida",
+    'EDI': "Edinburgh", 'EFL': "Kefalonia", 'EMA': "East Midlands", 'EOH': "Medellín Olaya Herrera",
+    'ERS': "Windhoek Eros", 'EZE': "Buenos Aires Ezeiza", 'FCO': "Rome Fiumicino", 'FLR': "Florence",
+    'FRA': "Frankfurt", 'FSZ': "Shizuoka", 'GIG': "Rio Galeão", 'GMP': "Seoul Gimpo", 'GOA': "Genoa",
+    'GRU': "São Paulo Guarulhos", 'GRZ': "Graz", 'HAQ': "Hanimaadhoo", 'HHN': "Frankfurt Hahn",
+    'HLA': "Johannesburg Lanseria", 'HLP': "Jakarta Halim", 'HND': "Tokyo Haneda",
+    'HOU': "Houston Hobby", 'IAD': "Washington Dulles", 'IAH': "Houston Bush",
+    'ICN': "Seoul Incheon", 'IKA': "Tehran Imam Khomeini", 'ILS': "Ilopango", 'IOM': "Isle of Man",
+    'ISB': "Islamabad", 'ITM': "Osaka Itami", 'JFK': "New York JFK",
+    'JNB': "Johannesburg O.R. Tambo", 'JNH': "Jiaxing", 'JTR': "Santorini", 'JUJ': "Jujuy",
+    'KEF': "Reykjavík Keflavík", 'KGS': "Kos", 'KHD': "Khoram Abad", 'KIH': "Kish",
+    'KIX': "Osaka Kansai", 'KLU': "Klagenfurt", 'KNO': "Medan", 'KRK': "Kraków",
+    'LBA': "Leeds Bradford", 'LCY': "London City", 'LDS': "Yichun Lindu",
+    'LGA': "New York LaGuardia", 'LGW': "London Gatwick", 'LHR': "London Heathrow",
+    'LIN': "Milan Linate", 'LOP': "Lombok", 'LPA': "Gran Canaria", 'LTN': "London Luton",
+    'LXA': "Lhasa", 'LYS': "Lyon", 'LZG': "Langzhong", 'MBW': "Moorabbin", 'MDE': "Medellín Córdova",
+    'MDW': "Chicago Midway", 'MEB': "Melbourne Essendon", 'MFM': "Macau", 'MLW': "Monrovia Payne",
+    'MRS': "Marseille", 'MVD': "Montevideo", 'MXP': "Milan Malpensa", 'NBO': "Nairobi Kenyatta",
+    'NCL': "Newcastle", 'NGO': "Nagoya Chubu", 'NLU': "Mexico City Felipe Ángeles",
+    'NRT': "Tokyo Narita", 'NYO': "Stockholm Skavsta", 'OKD': "Sapporo Okadama",
+    'OPF': "Miami Opa-locka", 'ORD': "Chicago O'Hare", 'ORN': "Oran", 'ORY': "Paris Orly",
+    'PDK': "Atlanta DeKalb", 'PDX': "Portland OR", 'PEK': "Beijing Capital",
+    'PHG': "Port Harcourt City", 'PIK': "Glasgow Prestwick", 'PKX': "Beijing Daxing", 'PMI': "Palma",
+    'PQC': "Phú Quốc", 'PVG': "Shanghai Pudong", 'PWM': "Portland ME", 'RDU': "Raleigh-Durham",
+    'RKV': "Reykjavík City", 'RML': "Colombo Ratmalana", 'ROB': "Monrovia Roberts", 'ROR': "Palau",
+    'SAW': "Istanbul Sabiha Gökçen", 'SCU': "Santiago de Cuba", 'SDJ': "Sendai",
+    'SDU': "Rio Santos Dumont", 'SEN': "London Southend", 'SFB': "Orlando Sanford",
+    'SHA': "Shanghai Hongqiao", 'SIG': "San Juan Isla Grande", 'SJD': "Los Cabos",
+    'SRZ': "Santa Cruz El Trompillo", 'STN': "London Stansted", 'SVO': "Moscow Sheremetyevo",
+    'TFN': "Tenerife North", 'TFS': "Tenerife South", 'TFU': "Chengdu Tianfu",
+    'THR': "Tehran Mehrabad", 'TPE': "Taipei Taoyuan", 'TRN': "Turin", 'TRS': "Trieste",
+    'TSA': "Taipei Songshan", 'TTN': "Trenton", 'TUC': "Tucumán", 'USM': "Ko Samui", 'VCE': "Venice",
+    'VKO': "Moscow Vnukovo", 'VRN': "Verona", 'VST': "Stockholm Västerås",
+    'VVI': "Santa Cruz Viru Viru", 'WDH': "Windhoek Hosea Kutako", 'WIL': "Nairobi Wilson",
+    'WMI': "Warsaw Modlin", 'XCH': "Christmas Island", 'XNN': "Xining",
+    'YHU': "Montréal Saint-Hubert", 'YIC': "Yichun Mingyueshan", 'YNY': "Yangyang",
+    'YSQ': "Songyuan", 'YTZ': "Toronto City", 'YUL': "Montréal Trudeau", 'YYZ': "Toronto Pearson",
+    'ZIA': "Moscow Zhukovsky",
+}
+
 airports = sorted((cands[i] for i in chosen), key=lambda a: a['iata'])
 for a in airports:
+    city = a['city'].split('(')[0].split(',')[0].split('/')[0].strip()
+    a['shortName'] = CITY_LABELS.get(a['iata'], city or a['name'])
     a['large'] = a['large'] and a['pop'] >= LARGE_MIN_POP_M
 
 # Countries: Natural Earth 50m, coordinates rounded to 2 decimals

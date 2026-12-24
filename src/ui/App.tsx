@@ -50,7 +50,7 @@ export function App() {
           for (const b of [ids[1], ids[2]]) s.openRoute(ids[0], b);
           s.flush();
         }
-        setSaves(loadSaves(countries));
+        setSaves(loadSaves({ airports, countries }));
         setSim(s);
       });
   }, []);
@@ -68,7 +68,7 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
   const opens = sim.upcoming.find(u => u.i === to)?.day;
   return {
     ok: !why,
-    html: `<b>${name(from)} – ${to === null ? '…' : `${name(to)} ${sim.airports[to].city}`}</b> <span>${num(km)} km</span>`
+    html: `<b>${name(from)} – ${to === null ? '…' : `${name(to)} ${sim.airports[to].shortName}`}</b> <span>${num(km)} km</span>`
       + (c.plane ? `<br><strong>${money('cost' in c ? c.cost : c.total)}</strong><span>of ${money(sim.cash)} cash</span><br><span>${costParts(c)}</span>` : '')
       + (demand ? `<br><span>Demand ${num(demand)}/day</span>` : '')
       + (gain ? `<br><span>+${gain} connected airport${gain > 1 ? 's' : ''}</span>` : '')
