@@ -1,6 +1,6 @@
 // Money rates per day and the published per-route stats. Airports have no costs or income of their own; only routes do.
-import type { SystemDef } from '../scheduler';
-import type { Env, RouteStats } from '../state';
+import type { SystemDef } from '../scheduler.ts';
+import type { Env, RouteStats } from '../state.ts';
 
 export const economy: SystemDef<Env> = {
   id: 'economy',

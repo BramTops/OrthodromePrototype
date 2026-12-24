@@ -1,8 +1,8 @@
 // Seats, frequency and operating cost per route, the network graph and the score. Only changes when the fleet changes or
 // an airport opens.
-import { groups, mainSize, operates, planeStats, roundTrips } from '../rules';
-import type { SystemDef } from '../scheduler';
-import type { Edge, Env, RouteCap } from '../state';
+import { groups, mainSize, operates, planeStats, roundTrips } from '../rules.ts';
+import type { SystemDef } from '../scheduler.ts';
+import type { Edge, Env, RouteCap } from '../state.ts';
 
 export const capacity: SystemDef<Env> = {
   id: 'capacity',

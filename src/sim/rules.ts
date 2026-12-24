@@ -1,7 +1,7 @@
 // Pure game rules shared by the Sim facade and the systems. No state of their own.
-import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance';
-import type { PlaneStats, Queue, Route, SimState, World } from './state';
-import type { Airport } from './types';
+import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance.ts';
+import type { PlaneStats, Queue, Route, SimState, World } from './state.ts';
+import type { Airport } from './types.ts';
 
 export function pairKey(a: number, b: number) { return a < b ? a * 100000 + b : b * 100000 + a; }
 

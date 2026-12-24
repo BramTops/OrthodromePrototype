@@ -1,11 +1,11 @@
 // Planes, every tick. A landed plane first lets people off one by one (arrivals leave, transfers queue for their next
 // flight), then boards the longest waiting people for its next stop, and leaves. Each takes half of B.boardingH. Everybody
 // pays for the leg when boarding (the ledger adds it to cash); measured rates feed the UI.
-import { B } from '../balance';
-import { deboard, payLeg } from '../passengers';
-import { operates, planeStats, roundTrips } from '../rules';
-import type { SystemDef } from '../scheduler';
-import type { Env, Plane, PlaneOp } from '../state';
+import { B } from '../balance.ts';
+import { deboard, payLeg } from '../passengers.ts';
+import { operates, planeStats, roundTrips } from '../rules.ts';
+import type { SystemDef } from '../scheduler.ts';
+import type { Env, Plane, PlaneOp } from '../state.ts';
 
 const GROUND_DAYS = B.boardingH / 24, BOARD_DAYS = GROUND_DAYS / 2, DEBOARD_DAYS = GROUND_DAYS - BOARD_DAYS;
 const MOVING = 0.75; // share of both halves in which people move: the full load stays visible just after landing and before take-off

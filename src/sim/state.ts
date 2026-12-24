@@ -1,7 +1,7 @@
 // Sim data. World = static after load; SimState = everything that changes. Both plain data (Maps/Sets are fine:
 // structuredClone and postMessage copy them), so the state can be copied, saved, inspected or sent to a worker.
-import type { UpgradeId } from './balance';
-import type { Airport, Country } from './types';
+import type { UpgradeId } from './balance.ts';
+import type { Airport, Country } from './types.ts';
 
 export interface Route { id: number; a: number; b: number; dist: number; planes: number[] }
 export interface Plane { id: number; type: string; upgrades: UpgradeId[]; route: number }

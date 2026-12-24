@@ -4,11 +4,11 @@
 //        npm run simtest -- check                             (profit of one plane per type and distance)
 //        npm run simtest -- survey [days] [cc,cc,...]         (bot on every start country)
 import { readFileSync } from 'node:fs';
-import { AIRCRAFT, B, RESEARCH } from '../src/sim/balance';
-import * as R from '../src/sim/rules';
-import { Sim } from '../src/sim/sim';
-import { pickAirports } from '../src/sim/subset';
-import { money, num } from '../src/sim/types';
+import { AIRCRAFT, B, RESEARCH } from '../src/sim/balance.ts';
+import * as R from '../src/sim/rules.ts';
+import { Sim } from '../src/sim/sim.ts';
+import { pickAirports } from '../src/sim/subset.ts';
+import { money, num } from '../src/sim/types.ts';
 
 const STEP = 1 / 48; // half a game hour; the browser uses 1/192
 const careful = !process.argv.includes('careless');

@@ -1,8 +1,8 @@
 // Only sustained overflow costs reputation: a queue above its soft cap for longer than the grace period. At 0 the run is lost.
-import { B } from '../balance';
-import { allQueues, queueLevel, queueSoft } from '../rules';
-import type { SystemDef } from '../scheduler';
-import type { Env } from '../state';
+import { B } from '../balance.ts';
+import { allQueues, queueLevel, queueSoft } from '../rules.ts';
+import type { SystemDef } from '../scheduler.ts';
+import type { Env } from '../state.ts';
 
 export const reputation: SystemDef<Env> = {
   id: 'reputation',

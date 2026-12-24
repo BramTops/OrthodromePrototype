@@ -1,9 +1,9 @@
 // Demand: how fast each open airport generates passengers and where they want to go; and the passengers themselves.
-import { appearing, fare, distance, pickWeight, ramp, random, spawnRate } from '../rules';
-import { B } from '../balance';
-import { join } from '../passengers';
-import type { SystemDef } from '../scheduler';
-import type { Env, Spawn } from '../state';
+import { appearing, fare, distance, pickWeight, ramp, random, spawnRate } from '../rules.ts';
+import { B } from '../balance.ts';
+import { join } from '../passengers.ts';
+import type { SystemDef } from '../scheduler.ts';
+import type { Env, Spawn } from '../state.ts';
 
 /** Spawn speed and destination weights. Between openings only growth and the build-up of new airports move them. */
 export const demand: SystemDef<Env> = {

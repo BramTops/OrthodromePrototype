@@ -1,12 +1,12 @@
 // Sim facade: static world, queries and player commands. The simulation itself runs as scheduled systems
 // (systems/) over one plain-data state (state.ts); see gameplan.md §7 "Simulation architecture".
 // No rendering or DOM code here. tick(dtDays) advances a fraction of a day; rates are per day.
-import { B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance';
-import * as R from './rules';
-import { Scheduler } from './scheduler';
-import { createState, type Env, type Plane, type PlaneStats, type Queue, type Route, type SimState, type World } from './state';
-import { SYSTEMS } from './systems';
-import { distanceKm, type WorldData } from './types';
+import { B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance.ts';
+import * as R from './rules.ts';
+import { Scheduler } from './scheduler.ts';
+import { createState, type Env, type Plane, type PlaneStats, type Queue, type Route, type SimState, type World } from './state.ts';
+import { SYSTEMS } from './systems/index.ts';
+import { distanceKm, type WorldData } from './types.ts';
 
 /** A plane as sold for a certain distance. */
 export interface Offer { type: AircraftType; upgrades: UpgradeId[]; price: number }

@@ -7,7 +7,7 @@
     "data": "python -I scripts/build_data.py data-raw public/data",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "simtest": "tsx scripts/simtest.ts"
+    "simtest": "node scripts/simtest.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -20,7 +20,6 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   }

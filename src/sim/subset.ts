@@ -1,5 +1,5 @@
 // Per-run airport subset: each country gets its largest airport that fits plus a seeded, spaced-out selection of the rest.
-import { distanceKm, type Airport } from './types';
+import { distanceKm, type Airport } from './types.ts';
 
 // Up to 3 airports per country get the looser ANY_KM spacing, so more countries can hand out the 3 starting airports.
 // ANY_KM holds between all airports, also across borders, so map icons never overlap at the closest zoom. It wins over the 3:

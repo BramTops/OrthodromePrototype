@@ -1,9 +1,9 @@
 // Expected travel times between all open airports. The schedule part and the targets only change with the network; the
 // estimates with queues are refreshed round-robin. Waiting people only choose again when the network changes.
-import { distance } from '../rules';
-import { enqueue, waitHours } from '../passengers';
-import type { SystemDef } from '../scheduler';
-import type { Edge, Env, Passenger, Routing, SimState } from '../state';
+import { distance } from '../rules.ts';
+import { enqueue, waitHours } from '../passengers.ts';
+import type { SystemDef } from '../scheduler.ts';
+import type { Edge, Env, Passenger, Routing, SimState } from '../state.ts';
 
 /** Expected hours and km to target `t` for every node that can reach it, from the target outwards. */
 function refresh(s: SimState, r: Routing, t: number) {

@@ -1,7 +1,7 @@
 // What a single passenger does: choose the next flight, queue, pay and arrive. Used by the systems that move passengers.
-import { B } from './balance';
-import { distance } from './rules';
-import type { Edge, Passenger, Queue, SimState, World } from './state';
+import { B } from './balance.ts';
+import { distance } from './rules.ts';
+import type { Edge, Passenger, Queue, SimState, World } from './state.ts';
 
 /** Expected hours until boarding when joining this queue now: half the time between departures, plus the time the
  *  scheduled seats need to clear the people ahead. (Seats, not measured passengers: a quiet connection is not a slow one.) */
