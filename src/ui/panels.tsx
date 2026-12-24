@@ -76,29 +76,22 @@ export function personalBest(sim: Sim): number {
   return Math.max(old, sim.best);
 }
 
-/** Top centre: what the world is about to do. Airports that open soon, and the country the player has to pick. */
+/** Top centre: the country the player has to pick. Not a notification: it blocks the game, so it cannot be dismissed. */
 export function Notices() {
-  const { sim, select, setDialog } = useGame();
-  if (!sim.mustExpand && !sim.upcoming.length) return null;
+  const { sim, setDialog } = useGame();
+  if (!sim.mustExpand) return null;
   return (
     <div className="notices" role="status">
-      {sim.mustExpand && (
-        <div className="notice must">
-          <span><b>Every airport in your countries is open.</b> The game is paused until you choose your next country, for free.</span>
-          <button className="btn small primary" onClick={() => setDialog({ kind: 'expand' })}>Choose a country</button>
-        </div>
-      )}
-      {sim.upcoming.map(u => (
-        <button key={u.i} className="notice" onClick={() => select({ kind: 'airport', i: u.i })}>
-          <AirportIcon /><b>{sim.airports[u.i].iata}</b> {sim.airports[u.i].city} opens {sim.dateText(u.day)} <span className="dim">in {Math.max(1, Math.ceil(u.day - sim.day))} d</span>
-        </button>
-      ))}
+      <div className="notice must">
+        <span><b>Every airport in your countries is open.</b> The game is paused until you choose your next country, for free.</span>
+        <button className="btn small primary" onClick={() => setDialog({ kind: 'expand' })}>Choose a country</button>
+      </div>
     </div>
   );
 }
 
-/** Layers button in the top left corner: opens the route colours and the map style. The legend stays visible next to it. */
-export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; aa: AaMode; setAa(m: AaMode): void; started: boolean }) {
+/** Layers button in the top left corner: opens the route colours and the map style. The legend stays visible next to it; `children` go below. */
+export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; aa: AaMode; setAa(m: AaMode): void; started: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   return (
@@ -117,6 +110,7 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
           <div className="seg">{([['off', 'Off'], ['msaa', 'MSAA'], ['smaa', 'SMAA']] as const).map(([m, label]) => <button key={m} className={p.aa === m ? 'on' : ''} onClick={() => p.setAa(m)}>{label}</button>)}</div>
         </div>
       )}
+      {p.children}
     </div>
   );
 }

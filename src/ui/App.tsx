@@ -3,7 +3,6 @@ import { Globe, type Selection } from '../globe/Globe';
 import type { ColorMode } from '../globe/colors';
 import { loadWorld, type WorldAssets } from '../globe/world/ground';
 import { serialize } from '../sim/save';
-import { allQueues } from '../sim/rules';
 import { Sim } from '../sim/sim';
 import { pickAirports } from '../sim/subset';
 import { money, num, type WorldData } from '../sim/types';
@@ -11,6 +10,7 @@ import { DetailPanel } from './cards';
 import { SimCtx, type Ctx, type Dialog } from './ctx';
 import { ConnectionDialog, costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
 import { sample, SAMPLE_MS } from './metrics';
+import { Notifications, unsettledAirports } from './Notifications';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
 
@@ -90,7 +90,7 @@ function needsAttention(sim: Sim, seen: Seen): boolean {
     seen.alarms.set(i, l); news = true;
   }
   // An alarm ends once the overflow clocks have run back to 0: a queue around its limit crosses it with every departure
-  const unsettled = new Set(allQueues(sim.state).filter(q => q.over > 0).map(q => q.at));
+  const unsettled = unsettledAirports(sim);
   for (const i of seen.alarms.keys()) if (!levels.has(i) && !unsettled.has(i)) seen.alarms.delete(i);
   return news;
 }
@@ -267,7 +267,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   return (
     <SimCtx.Provider value={ctx}>
       <div className="globe" inert={intro || !!preview} ref={globeEl} />
-      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} started={active.started} />}
+      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} started={active.started}>{active.started && <Notifications />}</MapMenu>}
       <output hidden ref={perf} className="perf" aria-live="off" />
       {active.started ? (
         <div className="hud">

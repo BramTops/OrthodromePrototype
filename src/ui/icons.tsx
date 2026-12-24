@@ -52,3 +52,10 @@ export const LayersIcon = () => (
     <path d="M3 12.5l9 5 9-5M3 17l9 5 9-5" />
   </Svg>
 );
+
+export const TrashIcon = () => (
+  <Svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
+    <path d="M6 7l1 13.5h10L18 7z" fill="currentColor" fillOpacity={0.2} />
+    <path d="M4 7h16M9 7V4h6v3M10 11v6M14 11v6" />
+  </Svg>
+);
