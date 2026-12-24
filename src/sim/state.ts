@@ -21,6 +21,8 @@ export interface Queue { at: number; pax: Passenger[]; joined: number; over: num
 export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly' | 'hold'; left: number; dur: number; cleared?: boolean; since?: number; pax: Passenger[]; revenue: number; load: number }
 /** Measured from actual boardings, per day (exponential average over B.rateDays). */
 export interface Measured { pax: number; revenue: number }
+/** Company figures at one moment: day, travellers/day, reputation, profit/day, cash. */
+export type Figures = [day: number, travellers: number, reputation: number, profit: number, cash: number];
 /** Travel tables between the n open airports; arrays are indexed [target * n + node], both positions in `nodes`. */
 export interface Routing {
   nodes: number[]; index: Map<number, number>;
@@ -85,6 +87,7 @@ export interface SimState {
   reputation: number; // [reputation]
   repRate: number; // [reputation] points/day now
   over: boolean; // [reputation] reputation reached 0: the run is lost
+  history: { recent: Figures[]; daily: Figures[] }; // [history] oldest first
 }
 
 export function createState(startCash: number, repStart: number, seed: number): SimState {
@@ -99,7 +102,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },
     planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0 }, earned: 0, rosters: new Map(),
-    reputation: repStart, repRate: 0, over: false,
+    reputation: repStart, repRate: 0, over: false, history: { recent: [], daily: [] },
   };
 }
 

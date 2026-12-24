@@ -1,5 +1,5 @@
 // Real-time values of the bars, with their lowest and highest value over the last minutes and a 60-second trend. UI only;
-// the sim keeps no history. Sampled from the game loop, also while paused (values then hold steady).
+// the sim keeps just the company figures (systems/history.ts). Sampled from the game loop, also while paused (values then hold steady).
 import type { Sim } from '../sim/sim';
 
 export const SAMPLE_MS = 200;

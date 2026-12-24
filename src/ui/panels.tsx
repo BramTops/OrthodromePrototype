@@ -6,6 +6,7 @@ import type { Sim } from '../sim/sim';
 import type { Route } from '../sim/state';
 import { airportBars, Bar, BARS, destinationBars, routeBars, SpecBar, type QueueRow, type Spec } from './Bar';
 import { useGame } from './ctx';
+import { Graph, SERIES } from './Graph';
 import { range } from './metrics';
 import { SortTable, type Col } from './dialogs';
 import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon } from './icons';
@@ -31,9 +32,17 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
     { kind: 'research', icon: <ResearchIcon />, title: 'Research' },
   ] as const;
   const profit = sim.profitPerDay;
+  const [graphs, setGraphs] = useState<number[]>([]); // indices in SERIES
+  const [days, setDays] = useState(30);
+  const shown = dialog ? [] : graphs; // like the list
+  const graph = (id: number) => ({
+    color: SERIES[id].color, on: shown.includes(id),
+    toggle: () => { setDialog(null); setGraphs(shown.includes(id) ? graphs.filter(g => g !== id) : [...new Set([...graphs, id])].sort()); },
+  });
   return (
     <div className="bottombar">
       {list && <ListPopout key={list} id={list} {...lists[list]} onClose={() => p.setList(null)} />}
+      {shown.length > 0 && <Graph shown={shown} days={days} setDays={setDays} onClose={() => setGraphs([])} />}
       <div className="strip">
         <nav className="tools" aria-label="Lists">
           {(Object.keys(lists) as ListId[]).map(id => (
@@ -50,14 +59,13 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
           ))}
         </nav>
         <span className="gap" />
-        <Stat label="Travellers" value={`${num(sim.state.delivered.rate)}/d`} title={`Travellers reaching their destination per day (average of the last 5 days) · ${num(sim.state.delivered.total)} so far`} />
-        <Stat label="Connected airports" value={`${num(sim.connected)} of ${num(sim.unlocked.size)}`} title={`Your score: open airports in your largest connected network · best this run ${num(sim.best)} · personal best on this world ${num(personalBest(sim))} · world seed ${sim.seed}`} />
-        <div className="well stat rep"><small>Reputation</small>
+        <Stat graph={graph(0)} label="Travellers" value={`${num(sim.state.delivered.rate)}/d`} title={`Travellers reaching their destination per day (average of the last 5 days) · ${num(sim.state.delivered.total)} so far`} />
+        <Stat graph={graph(1)} label="Reputation">
           <Bar v={sim.reputation} of={100} fmt={v => v.toFixed(0)} k="reputation" tone={sim.reputation < 25 ? 'bad' : sim.reputation < 45 ? 'warn' : 'ok'}
-            title={`Falls while a queue is over its limit for more than ${B.overflowGraceDays} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></div>
-        <Stat label="Profit" value={`${money(profit)}/d`} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
-        <Stat label="Cash" value={money(sim.cash)} tone={sim.cash < 0 ? 'bad' : ''} />
-        <Stat label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
+            title={`Falls while a queue is over its limit for more than ${B.overflowGraceDays} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></Stat>
+        <Stat graph={graph(2)} label="Profit" value={`${money(profit)}/d`} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
+        <Stat graph={graph(3)} label="Cash" value={money(sim.cash)} tone={sim.cash < 0 ? 'bad' : ''} />
+        <Stat title={`World seed ${sim.seed}`} label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
         <div className="well speeds" title="Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)">
           {SPEEDS.map(s => (
             <button key={s} disabled={s > 0 && sim.mustExpand} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
@@ -115,8 +123,11 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
   );
 }
 
-function Stat({ label, value, tone = '', title }: { label: string; value: string; tone?: string; title?: string }) {
-  return <div className="well stat" title={title}><small>{label}</small><b className={tone}>{value}</b></div>;
+/** Company figure; with `graph` a button that shows or hides its line in the graph. `children` replace the value. */
+function Stat({ label, value, tone = '', title, graph, children }: { label: string; value?: string; tone?: string; title?: string; graph?: { color: string; on: boolean; toggle(): void }; children?: ReactNode }) {
+  const body = <><small>{label}</small>{children ?? <b className={tone}>{value}</b>}</>;
+  if (!graph) return <div className="well stat" title={title}>{body}</div>;
+  return <button className="well stat" title={title} aria-pressed={graph.on} style={graph.on ? { boxShadow: `inset 0 -3px ${graph.color}` } : undefined} onClick={graph.toggle}>{body}</button>;
 }
 
 const KIND = { routes: 'route', airports: 'airport', destinations: 'destination' } as const;

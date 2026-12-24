@@ -221,6 +221,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     if (new URLSearchParams(location.search).has('demo')) return; // starts by itself, would fill up the saves
     const save = () => {
       if (!active.started) return;
+      personalBest(sim); // records it
       try {
         if (sim.over) localStorage.removeItem(saveKey);
         else localStorage.setItem(saveKey, serialize(sim));

@@ -85,8 +85,24 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 1240px) { .strip { flex-wrap: wrap; } .strip .gap { flex: 0 0 100%; } .stat { flex: 1; } }
 .stat small, .kv small { color: var(--dim); font-size: 12px; }
 .stat b { font-variant-numeric: tabular-nums; }
-.stat.rep .pbar { width: 110px; }
-.stat.rep .val { min-width: 22px; }
+button.stat { border: 0; cursor: pointer; }
+button.stat:hover, button.stat[aria-pressed=true] { background: #18263c; }
+.stat .pbar { width: 110px; }
+.stat .rate .val { min-width: 22px; }
+/* Graph above the figures; the detail panel makes room for it */
+.panel.graph { height: 280px; position: absolute; right: 10px; bottom: calc(100% + 8px); width: min(600px, calc(100vw - 20px)); }
+.graph .panel-head { gap: 8px; }
+.graph .chips { margin-left: auto; }
+.graph .chip.on { color: #fff; border-color: var(--accent); background: rgba(76, 201, 240, 0.18); }
+.graph-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 8px 12px 2px; font-size: 12px; color: var(--dim); }
+.graph-legend b { color: var(--text); }
+.graph-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; }
+.graph svg { display: block; width: 100%; padding: 4px 0; }
+.graph svg path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.graph svg text { fill: var(--dim); font-size: 11px; }
+.graph svg .grid { stroke: var(--line); }
+.graph svg .cross { stroke: rgba(255, 255, 255, 0.4); }
+.hud:has(.graph) .detail { max-height: calc(100% - 306px); }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .seg button { border: 0; background: transparent; padding: 5px 9px; cursor: pointer; color: var(--dim); }
 .seg button.on { background: rgba(76, 201, 240, 0.18); color: #fff; }
