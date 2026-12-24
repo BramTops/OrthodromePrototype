@@ -25,7 +25,7 @@ if (process.argv[2] === 'check') {
   process.exit(0);
 }
 
-/** Every passenger is waiting, on board or delivered; the network tables never leave somebody in a wrong queue; no airport has more planes than gates. */
+/** Every passenger is waiting, on board or delivered; the network tables never leave somebody in a wrong queue; no airport has more planes than gates, or two of one connection. */
 function verify(sim: Sim) {
   const s = sim.state;
   let n = s.delivered.total;
@@ -44,6 +44,12 @@ function verify(sim: Sim) {
     for (const p of o.pax) if (p.dest === (o.dir ? o.a : o.b) && p.fare > 1e-6) bad('last leg not fully paid');
   }
   for (const i of s.unlocked) { const g = sim.gates(i); if (g.used > g.total) bad(`${g.used} planes at ${g.total} gates`); }
+  const taken = new Set<string>();
+  for (const o of s.planeOps.values()) {
+    const at = R.gateAt(o), k = `${o.route}@${at}`;
+    if (at >= 0 && taken.has(k)) bad(`two planes of connection ${o.route} at airport ${at}`);
+    taken.add(k);
+  }
   if (n !== s.spawned) bad(`${s.spawned} passengers appeared, ${n} accounted for`);
 }
 
@@ -81,10 +87,10 @@ function play(sim: Sim, cc: string, days: number, verbose: boolean) {
       const t = sim.unlockedTypes().filter(x => !sim.canBuyFor(x.id, r.id)).at(-1);
       if (t) { sim.buyPlane(t.id, r.id); sim.flush(); }
     }
-    // 3. One more gate where most planes are holding
+    // 3. One more gate where most planes are holding, if all are taken (a connection uses only one)
     if (careful) {
-      const i = [...sim.unlocked].sort((x, y) => sim.gates(y).holding - sim.gates(x).holding)[0], cost = sim.gateCost(i);
-      if (sim.gates(i).holding && cost !== null && sim.cash > cost + reserve / 3) sim.addGate(i);
+      const i = [...sim.unlocked].filter(x => sim.gates(x).used === sim.gates(x).total).sort((x, y) => sim.gates(y).holding - sim.gates(x).holding)[0], cost = i === undefined ? null : sim.gateCost(i);
+      if (cost !== null && sim.gates(i).holding && sim.cash > cost + reserve / 3) sim.addGate(i);
     }
     if (d % 10 === 0) {
       for (const r of sim.routes) {

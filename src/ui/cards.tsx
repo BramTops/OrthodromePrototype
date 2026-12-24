@@ -86,7 +86,7 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
       {main && (unlocked ? (
         <div className="actions">
           <button className="btn primary" onClick={() => setDialog({ kind: 'connection', from: i })}>＋ New connection</button>
-          {gateCost !== null && <button className="btn" title={`Gates ${gates} → ${gates + 1}: planes that can be here at the same time. The others hold in front of the airport until one leaves`}
+          {gateCost !== null && <button className="btn" title={`Gates ${gates} → ${gates + 1}: planes that can be here at the same time, at most one per connection. The others hold in front of the airport until one leaves`}
             onClick={() => act(() => sim.addGate(i))}>＋ Gate ({gates + 1}) · {money(gateCost)}</button>}
           {lvl < 3 && <button className="btn" title={`Room per queue ${soft} → ${B.queueSoft[a.large ? 'L' : 'M'][lvl]}`}
             onClick={() => act(() => sim.upgradeAirport(i))}>Longer queues (level {lvl + 1}) · {money(B.capUpgrade[lvl - 1])}</button>}
@@ -107,7 +107,7 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
                   <PlaneIcon />
                   {planes.slice(0, 2).map(p => <Bar key={p.id} v={p.load} of={p.seats} fmt={v => `${v}/${p.seats}`} label={p.mode === 'deboard' ? 'Deboarding' : 'Boarding'} title="People on board now / seats" />)}
                   {planes.length > 2 && <span className="dim">+{planes.length - 2}</span>}
-                  {holding > 0 && <b className="warn" title="Flying rounds in front of the airport until a gate is free">{holding} holding</b>}
+                  {holding > 0 && <b className="warn" title="Flying rounds in front of the airport until a gate is free and no other plane of this connection is there">{holding} holding</b>}
                   {!planes.length && !holding && 'No plane here'}
                 </span>
               </>, { kind: 'route', id: o.route });

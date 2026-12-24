@@ -54,11 +54,11 @@ export function airportBars(sim: Sim, i: number, level?: 'over' | 'drain'): Spec
   ];
 }
 
-/** Planes that are at the airport or want to be, so above its number of gates planes are holding. */
+/** Gates taken. Planes can be holding while some are free: one gate per connection. */
 export function airportGatesBar(sim: Sim, i: number): Spec {
   const { total, used, holding } = sim.gates(i);
-  return { id: 'gates', label: 'Gates', v: used + holding, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, tone: holding ? 'warn' : '',
-    title: `${used} of ${total} gates taken (a plane about to land counts)${holding ? `, ${holding} plane${holding > 1 ? 's' : ''} holding until one is free` : ''}` };
+  return { id: 'gates', label: 'Gates', v: used, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, tone: holding ? 'warn' : '',
+    title: `${used} of ${total} gates taken (a plane about to land counts)${holding ? `, ${holding} plane${holding > 1 ? 's' : ''} holding until a gate is free (each connection uses at most one)` : ''}` };
 }
 
 /** Title-card bar of the selected airport. Every route passenger/day boards or gets off here, so the sum over its routes is the airport's traffic. */

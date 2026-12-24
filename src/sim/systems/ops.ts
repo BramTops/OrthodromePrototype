@@ -1,7 +1,7 @@
 // Planes, every tick. A landed plane first lets people off one by one (arrivals leave, transfers queue for their next
 // flight), then boards the longest waiting people for its next stop, and leaves. Each takes half of B.boardingH. Everybody
 // pays for the leg when boarding (the ledger adds it to cash); measured rates feed the UI. Shortly before landing a plane
-// needs a free gate. Without one it flies rounds of B.holdH until there is, first come, first served.
+// needs a free gate, and no other plane of its connection at that airport. Otherwise it flies rounds of B.holdH until there is, first come, first served.
 // Connections advance one after another within a tick, so a gate can change hands up to one tick early or late.
 import { B } from '../balance.ts';
 import { deboard, payLeg } from '../passengers.ts';
@@ -76,7 +76,7 @@ export const ops: SystemDef<Env> = {
       };
       /** Moves a plane to a new place in its round trip. When that takes a gate that is not free, it holds at that airport. */
       const put = ({ op, leg }: Unit, { dir, mode, left, dur, cleared }: PlaneOp) => {
-        const at = gateAt({ ...op, dir, mode, cleared }), ok = at < 0 || at === gateAt(op) || hasGate(world, s, at);
+        const at = gateAt({ ...op, dir, mode, cleared }), ok = at < 0 || at === gateAt(op) || hasGate(world, s, at, op);
         Object.assign(op, { dir, mode, left, dur, cleared });
         if (ok) return;
         if (mode !== 'fly') op.dir = dir ? 0 : 1;

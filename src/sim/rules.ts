@@ -53,21 +53,24 @@ export const origin = (op: PlaneOp) => (op.dir ? op.b : op.a);
 export const goal = (op: PlaneOp) => (op.dir ? op.a : op.b);
 /** The airport where a plane takes a gate: where it stands, or where it is cleared to land. -1 = none. */
 export const gateAt = (op: PlaneOp) => (op.mode === 'hold' ? -1 : op.mode !== 'fly' ? origin(op) : op.cleared ? goal(op) : -1);
-/** Gates of airport i that are taken, and the planes holding for one. */
-export function gateUse(s: SimState, i: number): { used: number; holding: PlaneOp[] } {
+/** Gates of airport i that are taken, by planes of which connections, and the planes holding for one. */
+export function gateUse(s: SimState, i: number): { used: number; routes: Set<number>; holding: PlaneOp[] } {
   let used = 0;
-  const holding: PlaneOp[] = [];
+  const routes = new Set<number>(), holding: PlaneOp[] = [];
   for (const op of s.planeOps.values()) {
-    if (gateAt(op) === i) used++;
+    if (gateAt(op) === i) { used++; routes.add(op.route); }
     else if (op.mode === 'hold' && goal(op) === i) holding.push(op);
   }
-  return { used, holding };
+  return { used, routes, holding };
 }
-/** Whether airport i has a gate for a plane that wants to land: first come, first served, so one gate stays free for every
- *  plane that has been holding longer (it may still have to finish its round). */
-export function hasGate(w: World, s: SimState, i: number, op?: PlaneOp): boolean {
-  const { used, holding } = gateUse(s, i), since = op?.mode === 'hold' ? op.since! : Infinity;
-  return gates(w, s, i) - used > holding.filter(o => o.since! < since).length;
+/** Whether airport i has a gate for a plane that wants to land. A connection uses at most one gate per airport, even when
+ *  others are free. First come, first served: one gate stays free for every other connection without a gate that has a
+ *  plane holding longer (it may still have to finish its round). */
+export function hasGate(w: World, s: SimState, i: number, op: PlaneOp): boolean {
+  const { used, routes, holding } = gateUse(s, i), since = op.mode === 'hold' ? op.since! : Infinity;
+  const before = new Set(holding.filter(o => o.since! < since).map(o => o.route));
+  if (routes.has(op.route) || before.has(op.route)) return false;
+  return gates(w, s, i) - used > [...before].filter(r => !routes.has(r)).length;
 }
 /** Share of a leg left at the holding pattern. */
 export function holdShare(km: number): number { return Math.min(B.holdMaxShare, B.holdKm / km); }

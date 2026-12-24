@@ -50,7 +50,7 @@ export function sample(sim: Sim, now: number) {
     push(`a${i}.demand`, now, demand);
     push(`a${i}.pax`, now, pax);
     const g = sim.gates(i);
-    push(`a${i}.gates`, now, g.used + g.holding);
+    push(`a${i}.gates`, now, g.used);
   }
   for (const p of sim.planes) {
     const m = sim.planeResult(p.id);
