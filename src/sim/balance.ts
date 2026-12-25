@@ -12,10 +12,10 @@ export const B = {
   eraSpawn: [1, 2.5], // per era: spawn speed multiplier
   growthPerMonth: 0.005,
   // New airports: previewed, opened on a fixed date, then demand builds up in both directions
-  previewDays: 7,
+  previewDays: 3, // one construction model per third (Sim.buildPhase)
   rampStart: 0.2, // share of spawn speed and desirability on opening day
   rampDays: 10,
-  previewEvery: [10, 30], // days between previews: with healthy queues, and under full pressure
+  previewEvery: [9, 27], // days between previews: with healthy queues, and under full pressure
   pressureShare: 0.25, // pressure is full when this share of all queues has sustained overflow
   fareBase: 60, // high fares on purpose (1950s): 1,000 km = $210. Has to cover ~2 legs per person; a bare tree of connections should still lose money
   farePerKm: 0.15,

@@ -146,6 +146,10 @@ export class Sim {
     }
     return map;
   }
+  /** Construction phase 0..2 of an announced airport; undefined for any other. */
+  buildPhase(i: number): number | undefined {
+    return this.upcoming.some(u => u.i === i) ? Math.min(2, Math.floor(this.countdown(i, 'soon') * 3)) : undefined;
+  }
   /** Countdown circle of airport i, 0..1: full when it opens ('soon'), starts to cost reputation ('over') or does so at full speed ('drain'). */
   countdown(i: number, kind: 'soon' | 'over' | 'drain'): number {
     if (kind === 'soon') {

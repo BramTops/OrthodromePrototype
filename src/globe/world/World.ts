@@ -156,10 +156,10 @@ export class World {
   setPortSize(focal: number, size: number) { this.propMat.uniforms.uFocal.value = focal; this.propMat.uniforms.uSize.value = size; }
 
   /** Trees and buildings make room for these airports. `count`: airports in the whole run. */
-  setPorts(list: { i: number; step: number; scale: number }[], at: THREE.Vector3[], headings: THREE.Vector3[], count: number) {
-    this.ports = list.map(({ i, step, scale }) => {
+  setPorts(list: { i: number; step: number }[], at: THREE.Vector3[], headings: THREE.Vector3[], count: number) {
+    this.ports = list.map(({ i, step }) => {
       const { px, box } = this.symbols.footprints[step], up = at[i].clone().normalize(), z = headings[i];
-      return { i, at: at[i], z, x: up.cross(z), px: px * scale, cx: (box.min.x + box.max.x) / 2, cz: (box.min.z + box.max.z) / 2, hx: (box.max.x - box.min.x) / 2, hz: (box.max.z - box.min.z) / 2 };
+      return { i, at: at[i], z, x: up.cross(z), px, cx: (box.min.x + box.max.x) / 2, cz: (box.min.z + box.max.z) / 2, hx: (box.max.x - box.min.x) / 2, hz: (box.max.z - box.min.z) / 2 };
     });
     if (!this.portTex) {
       this.portTex = new THREE.DataTexture(new Float32Array(count * 12), count, 3, THREE.RGBAFormat, THREE.FloatType);

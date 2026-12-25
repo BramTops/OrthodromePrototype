@@ -98,7 +98,7 @@ function simplifyRing(pts: THREE.Vector3[], tolSq: number): THREE.Vector3[] {
   return out;
 }
 
-interface AirportModelEntry { step: number; i: number; color: THREE.Color; strength: number; scale: number }
+interface AirportModelEntry { step: number; i: number; color: THREE.Color; strength: number }
 interface BorderBucket { mesh: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>; sphere: THREE.Sphere }
 
 /** Holding pattern on a route, before one of its airports. Its lines share the materials of the route. */
@@ -608,7 +608,7 @@ export class Globe {
       if (u.share.value !== share || u.c.value !== color) { u.share.value = share; u.c.value = color; this.needsRender = true; }
     }
     this.planeTypes = new Map(sim.planes.map(p => [p.id, p.type]));
-    const akey = `${stateKey}|${[...sim.state.gates].join(';')}|${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
+    const akey = `${stateKey}|${[...upcoming].map(i => sim.buildPhase(i)).join()}|${[...sim.state.gates].join(';')}|${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
     const okey = `${stateKey}|${selCountry}`;
     const status = akey !== this.airportKey || okey !== this.overlayKey
       ? new Map(this.countryList.map(c => [c.cc, sim.started ? sim.countryStatus(c.cc) : 'locked'])) : null;
@@ -662,11 +662,10 @@ export class Globe {
         col.setXYZ(i, icon.r, icon.g, icon.b);
         size.setX(i, s);
         on.setX(i, over.has(i) ? (over.get(i) === 'drain' ? 2 : 1) : 0);
-        // Announced airports are smaller
         const open = sim.unlocked.has(i) || preview.has(i);
         if (models && s) this.airportModels.push({
-          step: airportModel(sim.gates(i).total, i), i,
-          color: c, strength: c === C_ALERT ? 0.35 : open ? 0 : 0.18, scale: open ? 1 : 0.68,
+          step: airportModel(sim.gates(i).total, i, sim.buildPhase(i)), i,
+          color: c, strength: c === C_ALERT ? 0.35 : open ? 0 : 0.18,
         });
       });
       this.world?.setPorts(this.airportModels, this.airportVecs, this.headings, this.airports.length);
@@ -1187,7 +1186,7 @@ export class Globe {
           const v = this.airportVecs[e.i];
           _sphere.center.copy(v);
           if (v.dot(this.camera.position) > 0.94 && _frustum.intersectsSphere(_sphere)) {
-            models[e.step].add(v, this.headings[e.i], e.color, e.strength, e.scale * grown);
+            models[e.step].add(v, this.headings[e.i], e.color, e.strength, grown);
           }
         }
         models.forEach(m => m.flush());

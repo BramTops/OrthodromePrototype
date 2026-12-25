@@ -86,7 +86,7 @@ function AirportHero({ i }: { i: number }) {
   ].flatMap(u => (u.cost === null ? [] : [{ ...u, cost: u.cost }]));
   return (
     <div className="hero">
-      <AirportPreview step={airportModel(gates, i)} />
+      <AirportPreview step={airportModel(gates, i, sim.buildPhase(i))} />
       {sim.unlocked.has(i) && <Upgrades>
         {upgrades.map(u => (
           <button key={u.name} className="btn" disabled={sim.cash < u.cost} title={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy, 'upgrade')}>
@@ -243,7 +243,7 @@ function RouteHero({ r }: { r: Route }) {
   return (
     <div className="hero">
       <div className="route-hero" aria-hidden="true">
-        {[r.a, r.b].map(i => <AirportPreview key={i} step={airportModel(sim.gates(i).total, i)} />)}
+        {[r.a, r.b].map(i => <AirportPreview key={i} step={airportModel(sim.gates(i).total, i, sim.buildPhase(i))} />)}
         <svg viewBox="0 0 400 205">
           <path ref={arc} d={`M${HERO.x[0]} 118Q104 30 154 30H246Q296 30 ${HERO.x[1]} 118`} />
           <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-13.5 -13.5)"><PlaneIcon /></g></g>)}</g>
