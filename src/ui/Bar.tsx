@@ -61,7 +61,7 @@ export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of:
 
 // Bars that compare an entity with others of its kind use at least this scale, so the first route/plane/airport does
 // not start at 100% (arbitrary: about one well-used Sparrow route; tune with balance).
-export const FLOOR = { routePax: 200, routeProfit: 5_000, planeProfit: 3_000, airportDemand: 300, airportPax: 400, destDemand: 100 };
+export const FLOOR = { routePax: 200, routeProfit: 5_000, planeProfit: 3_000, airportDemand: 300, airportPax: 400 };
 
 /** The largest value in a set, but at least `floor`: the 100% mark of a relative bar. */
 export const scale = (values: number[], floor: number) => Math.max(floor, ...values);

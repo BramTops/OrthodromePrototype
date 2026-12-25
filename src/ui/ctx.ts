@@ -4,7 +4,6 @@ import type { Sim } from '../sim/sim';
 import type { PlaneOp } from '../sim/state';
 
 export type Dialog =
-  | { kind: 'connection'; from: number }
   | { kind: 'research' }
   | { kind: 'expand' }
   | null;

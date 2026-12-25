@@ -61,44 +61,6 @@ export const costParts = (c: { route: number; plane: Offer | null }) => [
   `connection ${money(c.route)}`, c.plane && `${c.plane.type.name} ${money(c.plane.price)}`,
 ].filter(Boolean).join(' + ');
 
-export function ConnectionDialog({ from }: { from: number }) {
-  const { sim, act, select, setDialog } = useGame();
-  const [q, setQ] = useState('');
-  const A = sim.airports[from];
-  // Open and announced airports; a connection to an announced one starts operating when it opens
-  const rows = [...sim.unlocked, ...sim.upcoming.map(u => u.i)].map(i => sim.airports[i])
-    .filter(b => b.i !== from && !sim.routes.some(r => (r.a === from && r.b === b.i) || (r.b === from && r.a === b.i)))
-    .filter(b => !q || `${b.iata} ${b.shortName} ${b.city} ${b.name} ${sim.countries.get(b.cc)?.name}`.toLowerCase().includes(q.toLowerCase()))
-    .map(b => ({ b, demand: sim.appearing(from, b.i) + sim.appearing(b.i, from), gain: sim.previewConnect(from, b.i), opens: sim.upcoming.find(u => u.i === b.i)?.day, chk: sim.routeCheck(from, b.i) }));
-  const open = (b: number) => act(() => {
-    const id = sim.openRoute(from, b);
-    if (typeof id === 'string') return id;
-    setDialog(null);
-    select({ kind: 'route', id });
-    return null;
-  });
-  return (
-    <Modal wide title={<>New connection from {A.iata} <span className="dim">{A.shortName}</span></>} onClose={() => setDialog(null)}>
-      <div className="toolbar">
-        <input autoFocus placeholder="Filter destinations…" value={q} onChange={e => setQ(e.target.value)} />
-        <span className="dim">Reach of your best aircraft: {num(sim.reach())} km · cash {money(sim.cash)}</span>
-      </div>
-      <SortTable rows={rows} initial="demand" rowKey={r => r.b.i} cols={[
-        { key: 'dest', label: 'Destination', value: r => r.b.iata, render: r => <><b>{r.b.iata}</b> {r.b.shortName} <span className="dim">{sim.countries.get(r.b.cc)?.name}{r.opens !== undefined && ` · opens ${sim.dateText(r.opens)}`}</span></> },
-        { key: 'dist', label: 'Distance', num: true, value: r => r.chk.dist, render: r => `${num(r.chk.dist)} km` },
-        { key: 'demand', label: 'Demand / day', title: 'New passengers a day between the two airports, both directions (average of the last 5 days)', num: true, value: r => r.demand, render: r => r.demand ? num(r.demand) : <span className="dim">–</span> },
-        { key: 'gain', label: 'Score', title: 'Change in connected airports', num: true, value: r => r.gain,
-          render: r => r.gain ? <span className="good">{airportsDelta(r.gain)}</span> : <span className="dim">–</span> },
-        { key: 'runway', label: 'Runway', num: true, value: r => r.b.runway, render: r => `${num(r.b.runway)} m` },
-        { key: 'cost', label: 'Cost', title: 'Connection and its first plane', num: true, value: r => r.chk.cost,
-          render: r => <span title={r.chk.plane ? costParts(r.chk) : undefined}>{r.chk.plane ? money(r.chk.cost) : '–'}</span> },
-        { key: 'act', label: '', value: r => (r.chk.ok ? 1 : 0), render: r =>
-          <button className="btn small primary" disabled={!r.chk.ok} title={r.chk.reason} onClick={() => open(r.b.i)}>{r.chk.ok ? 'Open' : r.chk.reason}</button> },
-      ]} />
-    </Modal>
-  );
-}
-
 export function ResearchDialog() {
   const { sim, act, setDialog } = useGame();
   const node = (id: string) => {

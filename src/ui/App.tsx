@@ -8,7 +8,7 @@ import { pickAirports } from '../sim/subset';
 import { money, num, type WorldData } from '../sim/types';
 import { DetailPanel } from './cards';
 import { SimCtx, type Ctx, type Dialog } from './ctx';
-import { ConnectionDialog, costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
+import { costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
 import { sample, SAMPLE_MS } from './metrics';
 import { Notifications, unsettledAirports } from './Notifications';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
@@ -277,7 +277,6 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
           <div className="stage">
             <Notices />
             <DetailPanel />
-            {dialog?.kind === 'connection' && <ConnectionDialog from={dialog.from} />}
             {dialog?.kind === 'research' && <ResearchDialog />}
             {dialog?.kind === 'expand' && <ExpandDialog />}
           </div>

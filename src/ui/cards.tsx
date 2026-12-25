@@ -3,7 +3,7 @@ import { B, RESEARCH, type UpgradeId } from '../sim/balance';
 import { Sim } from '../sim/sim';
 import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
-import { airportGatesBar, airportPaxBar, Bar, destinationBars, FLOOR, levelTone, Num, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
+import { airportGatesBar, airportPaxBar, Bar, destinationBars, levelTone, Num, planeBars, routeBars, SpecBar, type Spec } from './Bar';
 import type { Selection } from '../globe/Globe';
 import { airportModel } from '../globe/world/models';
 import { AirportPreview } from './AirportPreview';
@@ -18,7 +18,7 @@ export function DetailPanel() {
   if (!sel) return null;
   let hero: ReactNode, main: ReactNode, related: ReactNode[] = [];
   if (sel.kind === 'airport') {
-    hero = <AirportPreview step={airportModel(sim.gates(sel.i).total, sel.i)} />;
+    hero = <AirportHero key={`hero${sel.i}`} i={sel.i} />;
     main = <AirportItem key={sel.i} i={sel.i} />;
   } else if (sel.kind === 'route') {
     const r = sim.routes.find(x => x.id === sel.id);
@@ -59,19 +59,43 @@ function Close() {
   return <button className="icon close" title="Close (Esc)" onClick={() => select(null, false)}>✕</button>;
 }
 
+/** Model of the airport, with the button that opens the list of upgrades, left of the panel. */
+function AirportHero({ i }: { i: number }) {
+  const { sim, act } = useGame();
+  const [open, setOpen] = useState(false);
+  const gates = sim.gates(i).total, gateCost = sim.gateCost(i), lvl = sim.capLevel.get(i) ?? 1;
+  const upgrades = [
+    { name: 'Extra gate', from: gates, to: gates + 1, cost: gateCost, buy: () => sim.addGate(i),
+      desc: 'Planes that can be here at the same time, at most one per connection. The others hold in front of the airport.' },
+    { name: 'Longer queues', from: sim.queueSoft(i), to: B.queueSoft[sim.airports[i].large ? 'L' : 'M'][lvl], cost: B.capUpgrade[lvl - 1] ?? null, buy: () => sim.upgradeAirport(i),
+      desc: 'People that can wait for each connection before the queue overflows.' },
+  ].flatMap(u => (u.cost === null ? [] : [{ ...u, cost: u.cost }]));
+  return (
+    <div className="airport-hero">
+      <AirportPreview step={airportModel(gates, i)} />
+      {sim.unlocked.has(i) && <button className={'btn primary' + (open ? ' on' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>Upgrades</button>}
+      {open && <div className="upgrades pane">
+        <div className="panel-head"><h3>Upgrades</h3><button className="icon" title="Close" onClick={() => setOpen(false)}>✕</button></div>
+        {upgrades.map(u => (
+          <button key={u.name} className="btn" disabled={sim.cash < u.cost} title={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy)}>
+            <b>{u.name} <span className="dim">{num(u.from)} → {num(u.to)}</span></b><b>{money(u.cost)}</b><small>{u.desc}</small>
+          </button>
+        ))}
+        {!upgrades.length && <div className="empty">Fully upgraded</div>}
+      </div>}
+    </div>
+  );
+}
+
 /** `route`: shown below this connection, with its queue. */
 function AirportItem({ i, route }: { i: number; route?: number }) {
   const main = route === undefined;
-  const { sim, act, setDialog, select } = useGame();
+  const { sim, select } = useGame();
   const a = sim.airports[i];
   const unlocked = sim.unlocked.has(i);
-  const lvl = sim.capLevel.get(i) ?? 1, gates = sim.gates(i).total, gateCost = sim.gateCost(i);
-  const level = sim.overflowing().get(i), opens = sim.upcoming.find(u => u.i === i)?.day;
+  const opens = sim.upcoming.find(u => u.i === i)?.day;
   const out = unlocked ? sim.outgoing(i) : [];
   const stranded = sim.stranded(i), soft = sim.queueSoft(i);
-  const dests = main && unlocked ? [...sim.unlocked].filter(o => o !== i)
-    .map(o => ({ o, demand: sim.appearing(i, o) })).sort((x, y) => y.demand - x.demand).slice(0, 3) : [];
-  const dScale = scale(dests.map(x => x.demand), FLOOR.destDemand);
   const queueMax = (o: { route: number; queue: number }) => range(`c${o.route}.${i}.queue`)?.max ?? o.queue; // the peak mark on the bar
   const row = (o: number, bars: ReactNode, to: Selection = { kind: 'airport', i: o }) => (
     <div key={o} className="drow" onClick={() => select(to)}>
@@ -82,22 +106,13 @@ function AirportItem({ i, route }: { i: number; route?: number }) {
     <Item main={main} to={{ kind: 'airport', i }} icon={<AirportIcon />} title={<>{a.iata} <span className="dim">{a.shortName}</span></>}
       bars={!unlocked ? undefined : main ? [airportPaxBar(sim, i), airportGatesBar(sim, i)]
         : [...out.filter(o => o.route === route).flatMap(o => destinationBars(sim, { ...o, from: i })), airportGatesBar(sim, i)]}>
-      {main && level && <p className={'alarm ' + level}>{level === 'drain' ? 'Overflowing for too long: this costs reputation' : 'A queue is over its limit. This costs reputation if it lasts'}. Add planes to the full connection, or open one that lets people skip it.</p>}
       {stranded.n > 0 && (main ? <>
         <h4>Waiting for a connection <span className="dim"><Num v={stranded.n} /> people, room for {num(soft)}</span></h4>
         <div className="demand">{stranded.to.slice(0, 8).map(x => row(x.dest, <b className={levelTone(stranded.level)}><Num v={x.n} /></b>))}</div>
       </> : <small className="dim"><Num v={stranded.n} /> people wait here for a connection that does not exist yet</small>)}
-      {main && (unlocked ? (
-        <div className="actions">
-          <button className="btn primary" onClick={() => setDialog({ kind: 'connection', from: i })}>＋ New connection</button>
-          {gateCost !== null && <button className="btn" title={`Gates ${gates} → ${gates + 1}: planes that can be here at the same time, at most one per connection. The others hold in front of the airport until one leaves`}
-            onClick={() => act(() => sim.addGate(i))}>＋ Gate ({gates + 1}) · {money(gateCost)}</button>}
-          {lvl < 3 && <button className="btn" title={`Room per queue ${soft} → ${B.queueSoft[a.large ? 'L' : 'M'][lvl]}`}
-            onClick={() => act(() => sim.upgradeAirport(i))}>Longer queues (level {lvl + 1}) · {money(B.capUpgrade[lvl - 1])}</button>}
-        </div>
-      ) : opens !== undefined ? (
+      {main && !unlocked && opens !== undefined && (
         <p>Opens on <b>{sim.dateText(opens)}</b>. Connect it now by dragging from one of your airports; the planes start flying when it opens.</p>
-      ) : null)}
+      )}
       {main && unlocked && (
         <>
           <h4>Connections <span className="dim">queue with room for {num(soft)}</span></h4>
@@ -116,12 +131,6 @@ function AirportItem({ i, route }: { i: number; route?: number }) {
               </>, { kind: 'route', id: o.route });
             }) : <span className="dim">None yet.</span>}
           </div>
-          {dests.length > 0 && <>
-            <h4>Demand per destination <span className="dim">top 3, new passengers / day</span></h4>
-            <div className="demand">
-              {dests.map(x => row(x.o, <Bar v={x.demand} of={dScale} fmt={v => `${num(v)}/d`} title="New passengers a day here who want to go there, connected or not (average of the last 5 days)" />))}
-            </div>
-          </>}
         </>
       )}
     </Item>

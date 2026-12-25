@@ -146,7 +146,6 @@ tr.alert.over { --pulse: 255, 209, 102; }
 tr.alert td { animation: alert 1.4s ease-in-out infinite alternate; }
 @keyframes alert { from { background: rgba(var(--pulse), 0.14); } to { background: rgba(var(--pulse), 0.42); } }
 @media (prefers-reduced-motion: reduce) { tr.alert td { animation: none; background: rgba(var(--pulse), 0.3); } }
-.alarm { margin: 8px 0 0; padding: 6px 9px; border-radius: 6px; background: rgba(255, 60, 90, 0.2); color: #ffc2cd; font-size: 13px; }
 tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 
 .list { position: relative; flex: 1; overflow-y: auto; padding: 0 6px 8px; }
@@ -206,6 +205,16 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   display: block; width: 100%; max-height: 28vh; object-fit: contain;
   background: radial-gradient(ellipse, #385461, #1a303f 75%);
 }
+.airport-hero { position: relative; }
+.airport-hero > .btn { position: absolute; left: 10px; bottom: 10px; background: #1d5470; }
+.airport-hero > .btn:hover, .airport-hero > .btn.on { background: #26698b; }
+/* Left of the detail panel. Fixed, because the panel and its cards clip anything that sticks out */
+.upgrades { position: fixed; top: 10px; right: calc(var(--side) + 20px); width: 300px; padding-bottom: 8px; animation: upgrades-in 0.18s ease-out; }
+.upgrades .btn { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: calc(100% - 16px); margin: 8px 8px 0; padding: 9px 12px; text-align: left; white-space: normal; }
+.upgrades small { grid-column: 1 / -1; color: var(--dim); }
+@keyframes upgrades-in { from { opacity: 0; transform: translateX(20px); } }
+@media (prefers-reduced-motion: reduce) { .upgrades { animation: none; } }
+@media (max-width: 700px) { .upgrades { top: 60px; right: 20px; } } /* no room beside the panel: over it */
 /* The two canvases side by side at the bottom, the arc over them */
 .route-hero { position: relative; display: flex; justify-content: space-between; align-items: flex-end; aspect-ratio: 400 / 150; background: radial-gradient(ellipse, #385461, #1a303f 75%); }
 .route-hero .airport-preview { width: 40%; margin-bottom: 3%; background: none; }
@@ -237,7 +246,8 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .drow .pbar { width: 48px; }
 .drow .val { min-width: 42px; }
 /* Queue and plane lines of a connection, bars aligned. The plane line is always there so the list does not jump when a plane lands */
-.drow:has(> .gate) { grid-template-columns: minmax(0, 1fr) auto; row-gap: 5px; padding-block: 8px; }
+.drow:has(> .gate) { grid-template-columns: minmax(0, 1fr) auto; row-gap: 5px; padding: 8px 10px; border-radius: 7px; background: rgba(0, 0, 0, 0.25); box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45), inset 0 0 0 1px var(--line); }
+.drow:has(> .gate) + .drow { margin-top: 8px; }
 .gate { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; height: 18px; font-size: 12px; }
 .gate > .ico { margin: 0; }
 .gate.none { opacity: 0.45; }
@@ -348,6 +358,5 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 @keyframes note-collapse { to { height: 0; } }
 @media (prefers-reduced-motion: reduce) { .notifications li, .notifications li .notification { animation-duration: 1ms !important; animation-delay: 0s !important; } } /* not none: the end of the animation removes the item */
 .globe-label.soon { color: #7df0cb; }
-.alarm.over { background: rgba(255, 159, 67, 0.18); color: #ffd9ae; }
 b.warn { color: var(--warn); }
 b.bad { color: var(--bad); }
