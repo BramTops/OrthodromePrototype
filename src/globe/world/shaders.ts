@@ -68,7 +68,7 @@ void main() {
 }
 `;
 
-/** One-time per-tile GPU bake: turns the 9-plane raw WebP + 3D noise + NW relief lighting + backdrop curve into one display-ready RGBA8 texture (RGB = final sRGB, A = wet). */
+/** One-time per-tile GPU bake: turns the 9-plane raw WebP + 3D noise + NW relief lighting + backdrop curve into one display-ready RGBA8 texture (RGB = final sRGB, A = 0 land, 0.5 shore, 1 open water). */
 export const BAKE_FRAG = /* glsl */`
 precision highp float; precision highp sampler3D;
 uniform sampler3D uNoise; uniform sampler2D uMap; uniform vec4 uTile; uniform float uSize;
@@ -131,6 +131,19 @@ void main() {
   float town = smoothstep(0.32, 0.6, urban + grain * 0.2) * (1.0 - snow);
   col = mix(col, mix(srgb(0.55, 0.53, 0.52), srgb(0.80, 0.76, 0.71), smoothstep(0.35, 0.65, texture(uNoise, n * 150.0).g)), town * 0.85);
 
+  // Coast: share of water and of sea around; at most 3.5 texels away, the tile gutter is 4
+  float around = 0.0, coast = 0.0, open = 1.0;
+  if (hv < 0.42) for (int i = 0; i < 16; i++) {
+    float a = float(i) * 2.399963; vec2 q = uv + vec2(cos(a), sin(a)) * 3.5 * sqrt((float(i) + 0.5) / 16.0) / 512.0;
+    around += plane(q, 0.0, 1.0) / 16.0; coast += step(plane(q, 2.0, 0.0), 0.295) / 16.0;
+  }
+  if (hv <= 0.31) open = max(clamp(around * 2.0 - 1.0, 0.0, 1.0), smoothstep(0.45, 0.30, around)); // no surf in rivers and narrow inlets
+  // Beaches on low, gentle sea coasts, in stretches; pale in the tropics, grey pebbles in the cold
+  float beach = smoothstep(0.10, 0.30, around + grain * 0.15) * smoothstep(0.0, 0.12, coast) * smoothstep(0.42, 0.36, hv) * (1.0 - smoothstep(0.10, 0.30, steep))
+              * smoothstep(0.36, 0.52, mid.r * 0.6 + wide.r * 0.4) * (1.0 - snow) * (1.0 - town);
+  vec3 shoreSand = mix(mix(srgb(0.60, 0.57, 0.50), srgb(0.84, 0.76, 0.58), smoothstep(2.0, 12.0, temp)), srgb(0.95, 0.89, 0.74), warm);
+  col = mix(col, shoreSand * (0.9 + 0.2 * fine.g) * mix(1.0, 0.72, smoothstep(0.38, 0.50, around)), beach * 0.9); // darker where wet
+
   // Bake NW upper-left relief lighting directly since OrbitControls keeps North up
   vec3 sunDir = normalize(-0.62 * east + 0.5 * north + 0.62 * n);
   vec3 nn = normalize(n - (east * sx + north * sy) * 4.6 - (fine.rgr - 0.5) * (0.16 * (rock + canopy * 0.8)));
@@ -151,6 +164,7 @@ void main() {
     vec3 sea = mix(shelf, srgb(0.07, 0.30, 0.47), smoothstep(0.02, 0.42, depth + patchy * 0.14 + grain * 0.10));
     sea = mix(sea, srgb(0.035, 0.165, 0.33), smoothstep(0.12, 3.6, depth));
     if (hv > 0.31) sea = srgb(0.12, 0.36, 0.50); // lakes and rivers
+    sea = mix(sea, mix(shelf, srgb(0.42, 0.78, 0.74), warm * 0.6), (1.0 - open) * (0.35 + 0.35 * warm)); // clear shallows along the beach
     sea *= 0.88 + 0.22 * wide.r;
     sea = mix(sea, srgb(0.88, 0.93, 0.97), smoothstep(0.86, 0.95, abs(n.y) + patchy * 0.10) * step(hv, 0.31)); // polar sea ice
     float foam = smoothstep(0.80, 0.55, w) * smoothstep(0.30, 0.0, depth) * step(hv, 0.31);
@@ -159,7 +173,7 @@ void main() {
     col = mix(col, wcol, wet);
   }
 
-  outAlbedo = vec4(backdrop(col), wet);
+  outAlbedo = vec4(backdrop(col), wet * (0.5 + 0.5 * open));
 }
 `;
 
@@ -201,21 +215,35 @@ void main() {
     shade = 1.0 - 0.34 * uClouds * texture(uCloudMap, suv).a;
     col *= shade;
   }
-  if (alb.a > 0.01) {
+  float wet = min(1.0, alb.a * 2.0), shore = 2.0 - max(1.0, alb.a * 2.0);
+  if (wet > 0.01) {
     vec3 n = normalize(vN), view = normalize(uEye - vPos);
     float t = uTime * 0.012;
-    vec3 rip = texture(uNoise, n * 90.0 + t).rgr + texture(uNoise, n * 37.0 - t * 0.6).grg - 1.0;
+    vec3 swell = texture(uNoise, n.yzx * 71.0 + n * 23.0 + t).rgr, warp = texture(uNoise, n * 7.3 + t * 0.05).rgr - 0.5;
+    // Long crests. Turned and bent so the repeats of the noise never line up into a grid
+    vec3 at = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60) * (n * vec3(170.0, 430.0, 170.0) + warp * 2.5) - t * 4.0;
+    float wind = smoothstep(0.30, 0.70, texture(uNoise, n.zxy * 4.7 - t * 0.08).r + warp.x * 0.4); // calm and rough areas
+    float chop = texture(uNoise, at).r, live = wet * (1.0 - smoothstep(0.82, 0.90, abs(n.y))); // sea ice lies still
+    vec3 rip = swell + texture(uNoise, n * 37.0 - t * 0.6).grg - 1.0;
     vec3 wn = normalize(n + (rip - n * dot(rip, n)) * 0.035);
     float fres = pow(1.0 - max(0.0, dot(wn, view)), 5.0);
     float glint = pow(max(0.0, dot(wn, normalize(uSun + view))), 60.0);
     // Add animated Fresnel + sun glint in linear space before the backdrop shoulder so water matches baked land
-    vec3 spec = (vec3(0.268, 0.531, 0.893) * fres * 0.35 + vec3(0.350, 0.646, 0.832) * glint * 0.16 * shade) * alb.a;
+    vec3 spec = (vec3(0.268, 0.531, 0.893) * fres * 0.35 + vec3(0.350, 0.646, 0.832) * glint * 0.16 * shade) * wet;
     vec3 y = col * col;
     vec3 x = y * (1.0 + 0.54 * y) / (1.0 + 0.18 * y) + spec * (0.52 * 1.18);
     col = sqrt(clamp(x * (1.0 + x * 0.18) / (1.0 + x * 0.54), 0.0, 1.0));
+    // Waves lit from the side, whitecaps on the highest ones, and surf rolling towards the coast. Faded out with distance, where only the repeats of the noise would show
+    float near = smoothstep(0.65, 0.2, distance(uEye, vPos));
+    col *= 1.0 + live * near * mix(0.7, 2.0, wind) * (chop - texture(uNoise, at + uSun * 0.035).r);
+    float caps = smoothstep(0.66, 0.88, chop) * smoothstep(0.48, 0.75, swell.r) * wind * near * 0.55;
+    float surf = smoothstep(0.45, 0.95, sin(6.2832 * (shore * 2.0 - uTime * 0.16 + swell.r))) * smoothstep(0.05, 0.6, shore) * smoothstep(0.2, 0.5, chop) * 0.85;
+    float reach = 0.55 + 0.35 * sin(uTime * 0.9 + warp.x * 40.0 + swell.r * 6.0); // wash running up and down the beach
+    float wash = smoothstep(reach, reach + 0.15, shore) * (0.35 + 0.4 * chop) * smoothstep(1.3, 0.3, length(uEye) - 1.0); // not a white outline from far away
+    col = mix(col, vec3(0.60, 0.69, 0.71) * shade, live * max(caps, max(surf, wash)));
   }
   vec4 tint = texture(uOverlay, vLL); // country status: owned, in reach, selected, out of reach
-  col = mix(col, tint.rgb * 0.72, tint.a * 0.75 * (1.0 - alb.a));
+  col = mix(col, tint.rgb * 0.72, tint.a * 0.75 * (1.0 - wet));
   fragColor = vec4(mix(col, vec3(0.41, 0.58, 0.78), vHaze), 1.0);
 }`;
 
