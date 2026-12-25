@@ -53,15 +53,15 @@ export const origin = (op: PlaneOp) => (op.dir ? op.b : op.a);
 export const goal = (op: PlaneOp) => (op.dir ? op.a : op.b);
 /** The airport where a plane takes a gate: where it stands, or where it is cleared to land. -1 = none. */
 export const gateAt = (op: PlaneOp) => (op.mode === 'hold' ? -1 : op.mode !== 'fly' ? origin(op) : op.cleared ? goal(op) : -1);
-/** Gates of airport i that are taken, by planes of which connections, and the planes holding for one. */
-export function gateUse(s: SimState, i: number): { used: number; routes: Set<number>; holding: PlaneOp[] } {
+/** Gates of airport i that are taken, by planes of which connections, the planes about to land on one (`used` includes them), and the planes holding for one. */
+export function gateUse(s: SimState, i: number): { used: number; routes: Set<number>; landing: PlaneOp[]; holding: PlaneOp[] } {
   let used = 0;
-  const routes = new Set<number>(), holding: PlaneOp[] = [];
+  const routes = new Set<number>(), landing: PlaneOp[] = [], holding: PlaneOp[] = [];
   for (const op of s.planeOps.values()) {
-    if (gateAt(op) === i) { used++; routes.add(op.route); }
+    if (gateAt(op) === i) { used++; routes.add(op.route); if (op.mode === 'fly') landing.push(op); }
     else if (op.mode === 'hold' && goal(op) === i) holding.push(op);
   }
-  return { used, routes, holding };
+  return { used, routes, landing, holding };
 }
 /** Whether airport i has a gate for a plane that wants to land. A connection uses at most one gate per airport, even when
  *  others are free. First come, first served: one gate stays free for every other connection without a gate that has a

@@ -104,10 +104,10 @@ export class Sim {
     const tanks = this.researched.has('tanks') ? UPGRADE_EFFECT.tanks.range! : 1;
     return Math.max(...this.unlockedTypes().map(t => t.range)) * tanks;
   }
-  /** Gates of airport i, how many are taken, and how many planes are holding for one (of one connection, when given). */
+  /** Gates of airport i, how many are taken, and how many planes are about to land (taken too) or holding for one (of one connection, when given). */
   gates(i: number, route?: number) {
-    const { used, holding } = R.gateUse(this.state, i);
-    return { total: R.gates(this.world, this.state, i), used, holding: holding.filter(o => route === undefined || o.route === route).length };
+    const { used, landing, holding } = R.gateUse(this.state, i), count = (ops: typeof holding) => ops.filter(o => route === undefined || o.route === route).length;
+    return { total: R.gates(this.world, this.state, i), used, landing: count(landing), holding: count(holding) };
   }
   /** Price of one more gate, null at the maximum. */
   gateCost(i: number): number | null { return B.gateCost[R.gates(this.world, this.state, i) - 1] ?? null; }

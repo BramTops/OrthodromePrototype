@@ -128,7 +128,7 @@ function AirportItem({ i, route }: { i: number; route?: number }) {
           <h4>Connections <span className="dim">queue with room for {num(soft)}</span></h4>
           <div className="demand">
             {out.length ? [...out].sort((x, y) => queueMax(y) - queueMax(x)).map(o => {
-              const q = o.queue, planes = sim.landed(o.route, i), holding = sim.gates(i, o.route).holding; // the live queue, so it moves together with the people on the plane
+              const q = o.queue, planes = sim.landed(o.route, i), { landing, holding } = sim.gates(i, o.route); // the live queue, so it moves together with the people on the plane
               return row(o.to, <>
                 {holding > 0 && <b className="warn" title="Flying rounds in front of the airport until a gate is free and no other plane of this connection is there">{holding} holding</b>}
                 <span className="gate queue"><Bar v={q} of={soft} fmt={num} label="Queue" k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} /></span>
@@ -136,7 +136,7 @@ function AirportItem({ i, route }: { i: number; route?: number }) {
                   <PlaneIcon />
                   {planes.slice(0, 2).map(p => <Bar key={p.id} v={p.load} of={p.seats} fmt={v => `${num(v)}/${p.seats}`} label={p.mode === 'deboard' ? 'Deboarding' : 'Boarding'} title="People on board now / seats" />)}
                   {planes.length > 2 && <span className="dim">+{planes.length - 2}</span>}
-                  {!planes.length && 'No plane here'}
+                  {!planes.length && (landing ? 'On final...' : 'No plane here')}
                 </span>
               </>, { kind: 'route', id: o.route });
             }) : <span className="dim">None yet.</span>}
