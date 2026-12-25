@@ -206,14 +206,22 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   display: block; width: 100%; max-height: 28vh; object-fit: contain;
   background: radial-gradient(ellipse, #385461, #1a303f 75%);
 }
-.detail { display: block; overflow-y: auto; }
+/* The two canvases side by side at the bottom, the arc over them */
+.route-hero { position: relative; display: flex; justify-content: space-between; align-items: flex-end; aspect-ratio: 400 / 150; background: radial-gradient(ellipse, #385461, #1a303f 75%); }
+.route-hero .airport-preview { width: 40%; margin-bottom: 3%; background: none; }
+.route-hero svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.route-hero path { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; stroke-dasharray: 5 5; }
+.route-hero .ico { width: 18px; height: 18px; overflow: visible; }
+.route-hero .ico path { fill: #fff; stroke: #0a111d; stroke-width: 1; stroke-dasharray: none; }
+.route-hero .hold .ico path { fill: var(--warn); }
+.detail { gap: 10px; overflow-y: auto; border-radius: 10px; }
+.detail > .glass { flex: none; overflow: clip; } /* clip, not hidden: keeps the sticky title working */
 .item { padding: 10px 14px; }
 .item.main { padding: 0 14px 14px; }
 .item.main > .card-head { position: sticky; top: 0; z-index: 1; margin: 0 -14px; }
-.item.related { cursor: pointer; border-top: 1px solid var(--line); }
+.item.related { cursor: pointer; }
 .item.related:hover { background: rgba(255, 255, 255, 0.06); }
 .item.related h2 { font-size: 15px; }
-.related-head { margin: 0; padding: 7px 14px; background: rgba(0, 0, 0, 0.25); color: var(--dim); }
 .detail .kvs { grid-template-columns: repeat(2, 1fr); margin: 10px 0 4px; }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .card-head h2 { font-size: 17px; }

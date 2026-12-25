@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
 import { Sim } from '../sim/sim';
-import type { Plane } from '../sim/state';
+import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
-import { airportBars, airportGatesBar, airportPaxBar, Bar, FLOOR, levelTone, Num, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
+import { airportGatesBar, airportPaxBar, Bar, destinationBars, FLOOR, levelTone, Num, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
 import type { Selection } from '../globe/Globe';
 import { airportModel } from '../globe/world/models';
 import { AirportPreview } from './AirportPreview';
@@ -12,24 +12,25 @@ import { airportsDelta } from './dialogs';
 import { AirportIcon, PlaneIcon, RouteIcon } from './icons';
 import { range } from './metrics';
 
-/** Right column: the selected item (with its actions) on top; below a connection its two airports (stats only; clicking one selects it). */
+/** Right column: the selected item (with its actions) on top; below a connection its two airports, each in a frame (stats only; clicking one selects it). */
 export function DetailPanel() {
   const { sim, sel } = useGame();
   if (!sel) return null;
-  let main: ReactNode, related: ReactNode[] = [];
+  let hero: ReactNode, main: ReactNode, related: ReactNode[] = [];
   if (sel.kind === 'airport') {
-    main = <AirportItem key={sel.i} i={sel.i} main />;
+    hero = <AirportPreview step={airportModel(sim.gates(sel.i).total, sel.i)} />;
+    main = <AirportItem key={sel.i} i={sel.i} />;
   } else if (sel.kind === 'route') {
     const r = sim.routes.find(x => x.id === sel.id);
     if (!r) return null;
+    hero = <RouteHero key={r.id} r={r} />;
     main = <RouteItem id={r.id} />;
-    related = [<AirportItem key={r.a} i={r.a} />, <AirportItem key={r.b} i={r.b} />];
+    related = [r.a, r.b].map(i => <AirportItem key={i} i={i} route={r.id} />);
   } else main = <CountryItem cc={sel.cc} />;
   return (
-    <div className="panel right glass detail">
-      {sel.kind === 'airport' && <AirportPreview step={airportModel(sim.gates(sel.i).total, sel.i)} />}
-      {main}
-      {related.length > 0 && <><h4 className="related-head">Related</h4>{related}</>}
+    <div className="panel right detail">
+      <div className="glass">{hero}{main}</div>
+      {related.map((x, k) => <div key={k} className="glass">{x}</div>)}
     </div>
   );
 }
@@ -58,7 +59,9 @@ function Close() {
   return <button className="icon close" title="Close (Esc)" onClick={() => select(null, false)}>✕</button>;
 }
 
-function AirportItem({ i, main }: { i: number; main?: boolean }) {
+/** `route`: shown below this connection, with its queue. */
+function AirportItem({ i, route }: { i: number; route?: number }) {
+  const main = route === undefined;
   const { sim, act, setDialog, select } = useGame();
   const a = sim.airports[i];
   const unlocked = sim.unlocked.has(i);
@@ -77,9 +80,9 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   );
   return (
     <Item main={main} to={{ kind: 'airport', i }} icon={<AirportIcon />} title={<>{a.iata} <span className="dim">{a.shortName}</span></>}
-      bars={!unlocked ? undefined : main ? [airportPaxBar(sim, i), airportGatesBar(sim, i)] : airportBars(sim, i, level)}>
-      {level && <p className={'alarm ' + level}>{level === 'drain' ? 'Overflowing for too long: this costs reputation' : 'A queue is over its limit. This costs reputation if it lasts'}
-        {main && '. Add planes to the full connection, or open one that lets people skip it'}.</p>}
+      bars={!unlocked ? undefined : main ? [airportPaxBar(sim, i), airportGatesBar(sim, i)]
+        : [...out.filter(o => o.route === route).flatMap(o => destinationBars(sim, { ...o, from: i })), airportGatesBar(sim, i)]}>
+      {main && level && <p className={'alarm ' + level}>{level === 'drain' ? 'Overflowing for too long: this costs reputation' : 'A queue is over its limit. This costs reputation if it lasts'}. Add planes to the full connection, or open one that lets people skip it.</p>}
       {stranded.n > 0 && (main ? <>
         <h4>Waiting for a connection <span className="dim"><Num v={stranded.n} /> people, room for {num(soft)}</span></h4>
         <div className="demand">{stranded.to.slice(0, 8).map(x => row(x.dest, <b className={levelTone(stranded.level)}><Num v={x.n} /></b>))}</div>
@@ -175,24 +178,59 @@ function BuyRow({ id }: { id: number }) {
   );
 }
 
+/** Calls `draw` every frame, without rendering React. */
+function useFrame(draw: () => void) {
+  const latest = useRef(draw);
+  useEffect(() => { latest.current = draw; });
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => { raf = requestAnimationFrame(loop); latest.current(); };
+    loop();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+}
+
+const HERO = { x: 80, y: 100, w: 240, h: 72 }; // arc in the 400 x 150 banner: start, span and height
+
+/** Banner of a connection: its airports (a left, b right) with an arc between them and every plane at its live place. */
+function RouteHero({ r }: { r: Route }) {
+  const { sim, planeAt } = useGame();
+  const planes = useRef<SVGGElement>(null);
+  useFrame(() => {
+    const holding = [0, 0]; // per direction
+    for (const g of (planes.current?.children ?? []) as Iterable<SVGGElement>) {
+      const o = sim.state.planeOps.get(Number(g.dataset.id)), at = o && planeAt(o, r.dist);
+      g.style.visibility = at === undefined ? 'hidden' : '';
+      if (!o || at === undefined) continue;
+      const hold = o.mode === 'hold', behind = hold ? holding[o.dir]++ * 0.06 : 0; // they hold at one point: line up to stay visible
+      const t = Math.max(0, Math.min(1, at + (o.dir ? behind : -behind)));
+      const angle = Math.atan2(-4 * HERO.h * (1 - 2 * t), HERO.w) * 180 / Math.PI + (o.dir ? -90 : 90); // the icon points up
+      g.setAttribute('transform', `translate(${HERO.x + HERO.w * t} ${HERO.y - 4 * HERO.h * t * (1 - t)}) rotate(${angle})`);
+      g.classList.toggle('hold', hold);
+    }
+  });
+  return (
+    <div className="route-hero" aria-hidden="true">
+      {[r.a, r.b].map(i => <AirportPreview key={i} step={airportModel(sim.gates(i).total, i)} />)}
+      <svg viewBox="0 0 400 150">
+        <path d={`M${HERO.x} ${HERO.y}q${HERO.w / 2} ${-2 * HERO.h} ${HERO.w} 0`} />
+        <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-9 -9)"><PlaneIcon /></g></g>)}</g>
+      </svg>
+    </div>
+  );
+}
+
 /** The connection as a line with the plane at its live place, nose in the direction of travel. Moves every frame without rendering React. */
 function PlaneTrack({ p }: { p: Plane }) {
   const { sim, planeAt } = useGame();
   const r = sim.routes.find(x => x.id === p.route)!, op = sim.state.planeOps.get(p.id);
-  const mark = useRef<HTMLElement>(null), locate = useRef(planeAt);
-  useEffect(() => { locate.current = planeAt; });
-  useEffect(() => {
-    let raf = 0;
-    const draw = () => {
-      raf = requestAnimationFrame(draw);
-      const o = sim.state.planeOps.get(p.id), at = o && locate.current(o, r.dist);
-      if (!o || at === undefined || !mark.current) return;
-      mark.current.style.left = `${at * 100}%`;
-      mark.current.style.transform = `translate(-50%, -50%) rotate(${o.dir ? -90 : 90}deg)`;
-    };
-    draw();
-    return () => cancelAnimationFrame(raf);
-  }, [sim, p.id, r]);
+  const mark = useRef<HTMLElement>(null);
+  useFrame(() => {
+    const o = sim.state.planeOps.get(p.id), at = o && planeAt(o, r.dist);
+    if (!o || at === undefined || !mark.current) return;
+    mark.current.style.left = `${at * 100}%`;
+    mark.current.style.transform = `translate(-50%, -50%) rotate(${o.dir ? -90 : 90}deg)`;
+  });
   const a = sim.airports[r.a].iata, b = sim.airports[r.b].iata, [from, to] = op?.dir ? [b, a] : [a, b];
   const status = !op ? 'Not operating yet' : op.mode === 'fly' ? `Flying from ${from} to ${to}` : op.mode === 'hold' ? `Holding before ${to} until a gate is free`
     : `${op.mode === 'board' ? 'Boarding' : 'Deboarding'} at ${from}`;
