@@ -66,7 +66,7 @@ export const FLOOR = { routePax: 200, routeProfit: 5_000, planeProfit: 3_000, ai
 /** The largest value in a set, but at least `floor`: the 100% mark of a relative bar. */
 export const scale = (values: number[], floor: number) => Math.max(floor, ...values);
 
-export interface Spec { id: string; label: string; v: number; of: number; fmt(v: number): string; k: string; tone?: string; title?: string; pills?: boolean; soon?: number }
+export interface Spec { id: string; label: string; v: number; of: number; fmt(v: number): string; k: string; tone?: string; title?: string; pills?: { soon: boolean; blocking: boolean }[] }
 
 /** Title-card bars per entity kind. The lists show one of them, picked with a toggle. */
 export const BARS = {
@@ -94,8 +94,8 @@ export function airportBars(sim: Sim, i: number, level?: 'over' | 'drain'): Spec
 
 /** Gates taken. Planes can be holding while some are free: one gate per connection. */
 export function airportGatesBar(sim: Sim, i: number): Spec {
-  const { total, used, landing, holding } = sim.gates(i);
-  return { id: 'gates', label: 'Gates', v: used, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, tone: holding ? 'warn' : '', pills: true, soon: landing,
+  const { total, used, taken, holding } = sim.gates(i);
+  return { id: 'gates', label: 'Gates', v: used, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, pills: taken,
     title: `${used} of ${total} gates taken (a plane about to land counts)${holding ? `, ${holding} plane${holding > 1 ? 's' : ''} holding until a gate is free (each connection uses at most one)` : ''}` };
 }
 
@@ -135,11 +135,11 @@ export function planeBars(sim: Sim, p: Plane): Spec[] {
   ];
 }
 
-/** One pill per unit instead of a bar, coloured when taken, the last `soon` of them softer. The empty trend keeps the value in line with the bars around it. */
+/** One pill per unit instead of a bar, coloured when taken: softer when `soon`, yellow when `blocking`. The empty trend keeps the value in line with the bars around it. */
 const Pills = ({ s, label }: { s: Spec; label: boolean }) => (
   <span className="rate" title={s.title}>
     {label && <small>{s.label}</small>}
-    <span className={'pills ' + (s.tone ?? '')}>{Array.from({ length: s.of }, (_, i) => <i key={i} className={i >= s.v ? '' : i < s.v - (s.soon ?? 0) ? 'on' : 'on soon'} />)}</span>
+    <span className="pills">{Array.from({ length: s.of }, (_, i) => { const p = s.pills![i]; return <i key={i} className={p ? 'on' + (p.soon ? ' soon' : '') + (p.blocking ? ' warn' : '') : ''} />; })}</span>
     <b className="val">{s.fmt(s.v)}</b>
     <span className="trend" />
   </span>

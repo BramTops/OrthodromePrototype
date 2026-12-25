@@ -9,6 +9,7 @@ import { useGame } from './ctx';
 import { Graph, SERIES } from './Graph';
 import { range } from './metrics';
 import { SortTable, type Col } from './dialogs';
+import { setSoundOn, soundOn } from './sound';
 import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon } from './icons';
 
 export const ERA_NAMES = ['', 'Propeller era', 'Jet age'];
@@ -98,9 +99,10 @@ export function Notices() {
   );
 }
 
-/** Layers button in the top left corner: opens the route colours and the map style. The legend stays visible next to it; `children` go below. */
+/** Layers button in the top left corner: opens the route colours, the map style and the sound. The legend stays visible next to it; `children` go below. */
 export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; aa: AaMode; setAa(m: AaMode): void; started: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [sound, setSound] = useState(soundOn);
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   return (
     <div className="mapmenu">
@@ -116,6 +118,8 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
           <div className="seg">{(['world', 'satellite'] as const).map(v => <button key={v} className={p.view === v ? 'on' : ''} onClick={() => p.setView(v)}>{v === 'world' ? '3D world' : 'Satellite'}</button>)}</div>
           <small>Anti-aliasing</small>
           <div className="seg">{([['off', 'Off'], ['msaa', 'MSAA'], ['smaa', 'SMAA']] as const).map(([m, label]) => <button key={m} className={p.aa === m ? 'on' : ''} onClick={() => p.setAa(m)}>{label}</button>)}</div>
+          <small>Sound</small>
+          <div className="seg">{[true, false].map(v => <button key={String(v)} className={sound === v ? 'on' : ''} aria-pressed={sound === v} onClick={() => { setSoundOn(v); setSound(v); }}>{v ? 'On' : 'Off'}</button>)}</div>
         </div>
       )}
       {p.children}

@@ -13,6 +13,7 @@ import { sample, SAMPLE_MS } from './metrics';
 import { Notifications, unsettledAirports } from './Notifications';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
+import { play, type SoundName } from './sound';
 
 /** Pacing: at 1x one game hour passes per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). The sim advances in
  *  fixed steps of 1/8 game hour (half a real second at 1x), fine enough for queues to drain visibly during boarding. */
@@ -77,25 +78,30 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
   };
 }
 
-interface Seen { airports: number; alarms: Map<number, 'over' | 'drain'> }
+interface Seen { airports: number; open: number; must: boolean; alarms: Map<number, 'over' | 'drain'> }
 /** Whether something happened since the last call that puts the game back to 1x: a new airport, an airport that starts to
- *  overflow or to cost reputation, or a country to pick. */
+ *  overflow or to cost reputation, or a country to pick. Plays the sound of the most important news. */
 function needsAttention(sim: Sim, seen: Seen): boolean {
   const airports = sim.unlocked.size + sim.upcoming.length, levels = sim.overflowing(); // opening an announced airport keeps the sum
   let news = sim.mustExpand || airports > seen.airports;
-  seen.airports = airports;
+  let sound: SoundName | null = sim.mustExpand && !seen.must ? 'expand' : sim.unlocked.size > seen.open ? 'airport' : airports > seen.airports ? 'announce' : null;
+  const first = !seen.airports; // a new or loaded game: nothing in it is news to hear
+  seen.airports = airports; seen.open = sim.unlocked.size; seen.must = sim.mustExpand;
   for (const [i, l] of levels) {
     const old = seen.alarms.get(i);
     if (old && (old === l || old === 'drain')) continue;
     seen.alarms.set(i, l); news = true;
+    if (sound !== 'alarm') sound = l === 'drain' ? 'alarm' : 'warning';
   }
   // An alarm ends once the overflow clocks have run back to 0: a queue around its limit crosses it with every departure
   const unsettled = unsettledAirports(sim);
   for (const i of seen.alarms.keys()) if (!levels.has(i) && !unsettled.has(i)) seen.alarms.delete(i);
+  if (sound && !first) play(sound);
   return news;
 }
 
 function GameOver({ sim }: { sim: Sim }) {
+  useEffect(() => play('gameOver'), []);
   return (
     <div className="gameover" role="alertdialog" aria-label="Game over">
       <div className="glass">
@@ -131,25 +137,34 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   const ready = view === 'satellite' || !!assets;
   const speedRef = useRef<number | null>(speed);
   speedRef.current = preview ? null : speed;
-  const seenEvents = useRef<Seen>({ airports: 0, alarms: new Map() });
+  const seenEvents = useRef<Seen>({ airports: 0, open: 0, must: false, alarms: new Map() });
+  const selected = useRef(sel);
+  selected.current = sel;
   const connect = useRef<(a: number, b: number) => void>(() => {});
 
   const select = useCallback((s: Selection) => setSel(s), []);
+  const pick = useCallback((s: Selection) => { play('select'); setSel(s); }, []); // on the globe
+  const fail = useCallback((text: string) => { play('error'); setToast(text); }, []);
+  const changeSpeed = useCallback((s: number) => {
+    if (s !== speedRef.current) play(s ? 'speed' : 'pause', s ? 1 + SPEEDS.indexOf(s) / 8 : 1); // faster sounds higher
+    setSpeed(s);
+  }, []);
   const changeView = useCallback((v: MapView) => { localStorage.setItem(VIEW_KEY, v); setView(v); }, []);
   const changeAa = useCallback((m: AaMode) => { localStorage.setItem(AA_KEY, m); setAa(m); }, []);
   useEffect(() => {
     if (ready) return;
-    loadWorld().then(setAssets, () => { setView('satellite'); setToast('3D world data not found, showing satellite images'); });
+    loadWorld().then(setAssets, () => { setView('satellite'); fail('3D world data not found, showing satellite images'); });
   }, [ready]);
 
   useEffect(() => {
     if (!ready) return;
     const g = new Globe(globeEl.current!, sim.airports, [...sim.countries.values()], {
-      onAirport: i => select(sim.started ? { kind: 'airport', i } : { kind: 'country', cc: sim.airports[i].cc }),
-      onRoute: id => select({ kind: 'route', id }),
-      onCountry: cc => { if (sim.started || sim.startCountries().includes(cc)) select({ kind: 'country', cc }); },
-      onEmpty: () => select(null),
+      onAirport: i => pick(sim.started ? { kind: 'airport', i } : { kind: 'country', cc: sim.airports[i].cc }),
+      onRoute: id => pick({ kind: 'route', id }),
+      onCountry: cc => { if (sim.started || sim.startCountries().includes(cc)) pick({ kind: 'country', cc }); },
+      onEmpty: () => { if (selected.current) play('close'); select(null); },
       onConnect: (a, b) => connect.current(a, b),
+      onDrag: play,
       quote: (from, to, km) => quote(sim, from, to, km),
     }, view === 'world' ? assets : null, viewpoint.current, msaa);
     globe.current = g;
@@ -212,7 +227,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     raf = requestAnimationFrame(loop);
     return () => { window.removeEventListener('keydown', toggle); cancelAnimationFrame(raf); viewpoint.current = g.viewpoint; g.dispose(); globe.current = null; };
     // `assets` arrives together with `ready` and must not rebuild the satellite globe
-  }, [sim, select, view, ready, msaa]);
+  }, [sim, select, pick, view, ready, msaa]);
 
   useEffect(() => { globe.current?.setSmaa(aa === 'smaa'); }, [sim, aa, view, ready]);
   useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, view, ready, msaa]);
@@ -227,7 +242,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
       try {
         if (sim.over) localStorage.removeItem(saveKey);
         else localStorage.setItem(saveKey, serialize(sim));
-      } catch { setToast('The game could not be saved in this browser'); }
+      } catch { fail('The game could not be saved in this browser'); }
     };
     const hide = () => { if (document.hidden) save(); };
     const timer = setInterval(save, AUTOSAVE_MS);
@@ -245,18 +260,19 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     const key = (e: KeyboardEvent) => {
       if (!active.started) return;
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
-      if (e.code === 'Space') { e.preventDefault(); if (!sim.mustExpand) setSpeed(s => (s ? 0 : 1)); }
-      else if (e.key >= '1' && e.key <= '6') { if (!sim.mustExpand) setSpeed(SPEEDS[Number(e.key)]); }
-      else if (e.key === 'Escape') { if (dialog) setDialog(null); else if (sel) setSel(null); else setList(null); }
+      if (e.code === 'Space') { e.preventDefault(); if (!sim.mustExpand) changeSpeed(speedRef.current ? 0 : 1); }
+      else if (e.key >= '1' && e.key <= '6') { if (!sim.mustExpand) changeSpeed(SPEEDS[Number(e.key)]); }
+      else if (e.key === 'Escape') { if (dialog || sel || list) play('close'); if (dialog) setDialog(null); else if (sel) setSel(null); else setList(null); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [active, sim, dialog, sel]);
+  }, [active, sim, dialog, sel, list]);
 
-  const act = useCallback((fn: () => unknown) => {
+  const act = useCallback((fn: () => unknown, sound?: SoundName) => {
     const r = fn();
     sim.flush();
-    if (typeof r === 'string') setToast(r);
+    if (typeof r === 'string') fail(r);
+    else if (sound) play(sound);
     setVersion(v => v + 1);
   }, [sim]);
 
@@ -264,7 +280,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     const id = sim.openRoute(a, b);
     if (typeof id === 'string') return id;
     select({ kind: 'route', id });
-  });
+  }, 'connect');
 
   const ctx: Ctx = { sim, sel, select, act, planeAt: (op, km) => globe.current?.planeAt(op, km), dialog, setDialog };
   return (
@@ -280,12 +296,12 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
             {dialog?.kind === 'research' && <ResearchDialog />}
             {dialog?.kind === 'expand' && <ExpandDialog />}
           </div>
-          <BottomBar speed={sim.mustExpand ? 0 : speed} setSpeed={setSpeed} list={list} setList={setList} />
+          <BottomBar speed={sim.mustExpand ? 0 : speed} setSpeed={changeSpeed} list={list} setList={setList} />
         </div>
       ) : (
         <StartScreen saves={saves} preview={preview} setPreview={setPreview} choosing={choosing}
           choose={v => { setSel(null); setChoosing(v); }} onResume={r => { setPreview(null); onResume(r); }} onDelete={onDelete} onPreview={cc => select({ kind: 'country', cc })}
-          onStart={(cc, ids) => { act(() => sim.startGame(cc, ids)); setSel(null); }} />
+          onStart={(cc, ids) => { act(() => sim.startGame(cc, ids), 'start'); setSel(null); }} />
       )}
       {active.over && <GameOver sim={sim} />}
       {toast && <div className="toast">{toast}</div>}

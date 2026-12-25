@@ -22,6 +22,7 @@ npm run dev        # open the printed URL
 - Score: open airports in the largest connected network. The drag popup and closing a connection preview the change; the best per seed is kept in the browser.
 - Graphs: the travellers, reputation, profit and cash buttons in the bottom bar each toggle their line in one frame (`ui/Graph.tsx`), with an own y-axis. The time frame (7 days to 5 years) counts for all. The figures are kept in the save (`systems/history.ts`): every 2 hours for the last 30 days, daily for 5 years.
 - Saving: automatic, one save per run in the browser, at most 5 (every 30 s and when the tab is hidden or closed; not with `?demo`), continued or deleted on the start screen, removed at game over. When the structure of saved state changes, add a migration in `src/sim/save.ts`.
+- Sound: effects are synthesized in the browser (`ui/sound.ts`), no audio files. The map options switch them on or off (stored in the browser).
 - Keys: Space pause, 1-6 = 1×/2×/5×/10×/30×/60×, Esc closes the dialog, then the selection, then the open list. Pacing: 1× = 1 game hour per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). Faster speeds fall back to 1× when an airport is announced, or starts to overflow or to cost reputation.
 - Camera: selecting a route/airport/country frames it between the panels; nothing selected frames all unlocked airports.
 - `npm run simtest -- DE 500`: headless bot for balance probing that also checks that no passenger gets lost (`careless` = ignores overflowing queues, `spawnK=40` = try a balance value, `survey 150 DE,FR` = one line per country, `check` = plane economics); ends with the per-system timing report.
@@ -42,6 +43,7 @@ npm run dev        # open the printed URL
 | `src/globe/` | Three.js globe, arcs, planes, picking; `tiles.ts` = satellite images |
 | `src/globe/world/` | Drawn 3D world: `World.ts` terrain levels of detail, trees, buildings; `shaders.ts` all colours, water, clouds, air; `models.ts` plane and airport models, `Symbols.ts` draws them |
 | `src/ui/` | React panels, cards and dialogs |
+| `src/ui/sound.ts` | Sound effects: their notes, playback, and the default sound of every control |
 | `src/ui/saves.ts` | The saved runs in the browser's storage |
 | `scripts/build_data.py` | Converts raw data into `public/data/` |
 | `scripts/fetch_world.py`, `build_world.py` | Download and bake the terrain data of the 3D world |

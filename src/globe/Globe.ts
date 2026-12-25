@@ -25,6 +25,8 @@ export interface GlobeCallbacks {
   onEmpty(): void;
   /** A connection was dragged from airport a to b. */
   onConnect(a: number, b: number): void;
+  /** Steps of dragging a new connection, for the sounds. */
+  onDrag(step: 'grab' | 'snap' | 'unsnap' | 'cancel'): void;
   /** Popup while dragging: `to` = the airport it snapped to, null = still free, `km` from the start. */
   quote(from: number, to: number | null, km: number): { html: string; ok: boolean };
 }
@@ -377,6 +379,7 @@ export class Globe {
       if (d?.on) {
         this.down = null;
         if (d.to >= 0) this.cb.onConnect(d.from, d.to);
+        else this.cb.onDrag('cancel');
         return;
       }
       if (this.down && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 5) this.click(e);
@@ -960,7 +963,7 @@ export class Globe {
   }
   /** Moves the dragged connection to the pointer, or to the airport it snaps to, and updates its popup. */
   private dragUpdate() {
-    const d = this.drag!, sim = this.sim!, reach = this.reach();
+    const d = this.drag!, sim = this.sim!, reach = this.reach(), was = d.to;
     const away = (i: number) => { const s = this.screen(this.airportVecs[i]); return Math.hypot(s.x - d.x, s.y - d.y); };
     if (d.to >= 0 && (!this.facing(this.airportVecs[d.to]) || away(d.to) > UNSNAP_PX * reach)) d.to = -1;
     let best = -1, bd = SNAP_PX * reach;
@@ -971,6 +974,7 @@ export class Globe {
     });
     // Another airport takes over only when it is clearly the closer one, so the end does not flicker between neighbours
     if (best >= 0 && (d.to < 0 || bd < away(d.to) / 2)) d.to = best;
+    if (d.to !== was) this.cb.onDrag(d.to < 0 ? 'unsnap' : 'snap');
 
     const from = this.airportVecs[d.from];
     let end = this.airportVecs[d.to];
@@ -1011,7 +1015,7 @@ export class Globe {
   private hover(e: PointerEvent) {
     if (this.drag && this.down) {
       this.drag.x = e.offsetX; this.drag.y = e.offsetY;
-      if (!this.drag.on && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) >= 5) { this.drag.on = true; this.fly = null; }
+      if (!this.drag.on && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) >= 5) { this.drag.on = true; this.fly = null; this.cb.onDrag('grab'); }
     }
     if (this.down) return;
     const { x, y } = this.local(e);

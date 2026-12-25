@@ -87,7 +87,7 @@ function AirportHero({ i }: { i: number }) {
       <AirportPreview step={airportModel(gates, i)} />
       {sim.unlocked.has(i) && <Upgrades>
         {upgrades.map(u => (
-          <button key={u.name} className="btn" disabled={sim.cash < u.cost} title={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy)}>
+          <button key={u.name} className="btn" disabled={sim.cash < u.cost} title={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy, 'upgrade')}>
             <b>{u.name} <span className="dim">{num(u.from)} → {num(u.to)}</span></b><b>{money(u.cost)}</b><small>{u.desc}</small>
           </button>
         ))}
@@ -182,7 +182,7 @@ function BuyRow({ id }: { id: number }) {
             {offers.map(x => <option key={x.t.id} value={x.t.id} disabled={typeof x.o === 'string'}>{x.t.name}{typeof x.o === 'string' ? ` · ${x.o}` : ''}</option>)}
           </select>
         </span>
-        <button className="btn small primary" disabled={!!why} title={why ?? 'Adds this plane to the connection'} onClick={() => act(() => sim.buyPlane(t.id, id))}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
+        <button className="btn small primary" disabled={!!why} title={why ?? 'Adds this plane to the connection'} onClick={() => act(() => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
       </div>
       <div className="card-bars">
         <Bar label="Seats" v={t.seats} of={Math.max(...types.map(x => x.seats))} fmt={num} title="Relative to your other plane types" />
@@ -288,16 +288,16 @@ function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) 
         <span className="row-label"><PlaneIcon />{Sim.type(p.type).name} <span className="dim">#{p.id}</span></span>
         {next && <button className="btn small sym" aria-label="Upgrade" disabled={sim.cash < next.price}
           title={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. The price is the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
-          onClick={() => act(() => sim.replacePlane(p.id))}>↑</button>}
+          onClick={() => act(() => sim.replacePlane(p.id), 'upgrade')}>↑</button>}
         <button className="btn small danger sym" aria-label="Sell" title={`Sell for +${money(sim.sellValue(p))} (${B.sellFactor * 100}% of its price)${last ? `. Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : ''}`}
-          onClick={() => { act(() => sim.sellPlane(p.id)); if (last) select(null, false); }}>$</button>
+          onClick={() => { act(() => sim.sellPlane(p.id), 'sell'); if (last) select(null, false); }}>$</button>
       </div>
       <PlaneTrack p={p} />
       <div className="card-bars">{planeBars(sim, p).map(b => <SpecBar key={b.id} s={b} />)}</div>
       {upgrades.length > 0 && (
         <div className="chips">{upgrades.map(u => p.upgrades.includes(u.upgrade!)
           ? <span key={u.id} className="chip on">{u.name}</span>
-          : <button key={u.id} className="chip" onClick={() => act(() => sim.applyUpgrade(p.id, u.upgrade as UpgradeId))}>+ {u.name} {money(sim.upgradeCost(p))}</button>)}</div>
+          : <button key={u.id} className="chip" onClick={() => act(() => sim.applyUpgrade(p.id, u.upgrade as UpgradeId), 'upgrade')}>+ {u.name} {money(sim.upgradeCost(p))}</button>)}</div>
       )}
     </div>
   );
@@ -312,7 +312,7 @@ function CountryItem({ cc }: { cc: string }) {
     <Item main to={{ kind: 'country', cc }} title={c?.name ?? cc}>
       <small className="dim">{num((c?.pop ?? 0) * 1e6)} people · {list.length} airport{list.length === 1 ? '' : 's'} · {st === 'owned' ? 'unlocked' : st === 'available' ? 'in reach' : 'out of reach'}</small>
       <div className="actions">
-        {st === 'available' && list.length > 0 && <button className="btn primary" onClick={() => act(() => sim.unlockCountry(cc))}>Unlock country · {price(sim.countryPrice(cc))}</button>}
+        {st === 'available' && list.length > 0 && <button className="btn primary" onClick={() => act(() => sim.unlockCountry(cc), 'unlock')}>Unlock country · {price(sim.countryPrice(cc))}</button>}
         {st === 'locked' && <span className="dim">Research aircraft with more range to reach this country.</span>}
         {!list.length && <span className="dim">No airports in this prototype’s data.</span>}
       </div>

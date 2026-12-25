@@ -6,10 +6,11 @@ import { Bar } from './Bar';
 import { useGame } from './ctx';
 import { TrashIcon } from './icons';
 import { MAX_SAVES, type SavedRun } from './saves';
+import { play } from './sound';
 
 function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean }) {
   return (
-    <div className="modal-bg" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div className="modal-bg" onMouseDown={e => { if (e.target === e.currentTarget) { play('close'); onClose(); } }}>
       <div className={'modal glass' + (wide ? ' wide' : '')}>
         <div className="card-head"><h2>{title}</h2><button className="icon close" onClick={onClose}>✕</button></div>
         {children}
@@ -71,7 +72,7 @@ export function ResearchDialog() {
         <b>{r.name}</b>
         <small>{r.desc}</small>
         {done ? <span className="good">Researched</span>
-          : <button className="btn small primary" disabled={!!why} title={why ?? ''} onClick={() => act(() => sim.research(id))}>{why && why !== 'Not enough cash' ? why : `Research · ${money(r.cost)}`}</button>}
+          : <button className="btn small primary" disabled={!!why} title={why ?? ''} onClick={() => act(() => sim.research(id), 'research')}>{why && why !== 'Not enough cash' ? why : `Research · ${money(r.cost)}`}</button>}
       </div>
     );
   };
@@ -88,7 +89,7 @@ export function ResearchDialog() {
         {ups.filter(u => sim.researched.has(u.id)).map(u => {
           const todo = sim.planes.filter(p => !p.upgrades.includes(u.upgrade!));
           const cost = todo.reduce((s, p) => s + sim.upgradeCost(p), 0);
-          return <button key={u.id} className="btn" disabled={!todo.length} onClick={() => act(() => { const n = sim.applyUpgradeFleet(u.upgrade!); return n < todo.length ? `Upgraded ${n} of ${todo.length}: not enough cash` : null; })}>
+          return <button key={u.id} className="btn" disabled={!todo.length} onClick={() => act(() => { const n = sim.applyUpgradeFleet(u.upgrade!); return n < todo.length ? `Upgraded ${n} of ${todo.length}: not enough cash` : null; }, 'upgrade')}>
             {u.name}: {todo.length} planes · {money(cost)}</button>;
         })}
         {!ups.some(u => sim.researched.has(u.id)) && <span className="dim">No upgrades researched yet.</span>}
@@ -142,7 +143,7 @@ export function ExpandDialog() {
         { key: 'km', label: 'Distance', title: 'Between your nearest airport and theirs', num: true, value: r => r.km, render: r => `${num(r.km)} km` },
         { key: 'pop', label: 'Population', num: true, value: r => r.pop, render: r => `${r.pop.toFixed(1)}M` },
         { key: 'ap', label: 'Airports', title: 'They open by themselves once the country is yours', num: true, value: r => r.airports },
-        { key: 'act', label: '', value: r => r.price, render: r => <button className="btn small primary" onClick={e => { e.stopPropagation(); act(() => sim.unlockCountry(r.cc)); }}>{r.price ? `Unlock ${money(r.price)}` : 'Choose (free)'}</button> },
+        { key: 'act', label: '', value: r => r.price, render: r => <button className="btn small primary" onClick={e => { e.stopPropagation(); act(() => sim.unlockCountry(r.cc), 'unlock'); }}>{r.price ? `Unlock ${money(r.price)}` : 'Choose (free)'}</button> },
       ]} />
     </Modal>
   );
@@ -172,7 +173,7 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
     else setPopup(null);
   };
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') back(); };
+    const key = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (preview || choosing || popup) play('close'); back(); };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
@@ -229,7 +230,7 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
                   {r.savedAt && <small>Saved {new Date(r.savedAt).toLocaleString()}</small>}
                 </span>
               </button>
-              <button className="icon" aria-label={'Delete save ' + (i + 1)} onClick={() => { if (confirm('Delete save ' + (i + 1) + ' (' + name + ')?')) onDelete(r.key); }}><TrashIcon /></button>
+              <button className="icon" aria-label={'Delete save ' + (i + 1)} onClick={() => { if (confirm('Delete save ' + (i + 1) + ' (' + name + ')?')) { play('remove'); onDelete(r.key); } }}><TrashIcon /></button>
             </div>;
           })}
         </section>

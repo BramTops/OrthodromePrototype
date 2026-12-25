@@ -104,10 +104,13 @@ export class Sim {
     const tanks = this.researched.has('tanks') ? UPGRADE_EFFECT.tanks.range! : 1;
     return Math.max(...this.unlockedTypes().map(t => t.range)) * tanks;
   }
-  /** Gates of airport i, how many are taken, and how many planes are about to land (taken too) or holding for one (of one connection, when given). */
+  /** Gates of airport i, how many are taken, and how many planes are about to land (taken too) or holding for one (of one connection, when given).
+   *  `taken`: per taken gate (one per connection) whether its plane is about to land, and whether it keeps a plane holding: one of its own connection, or of one that needs any gate. */
   gates(i: number, route?: number) {
-    const { used, landing, holding } = R.gateUse(this.state, i), count = (ops: typeof holding) => ops.filter(o => route === undefined || o.route === route).length;
-    return { total: R.gates(this.world, this.state, i), used, landing: count(landing), holding: count(holding) };
+    const { used, routes, landing, holding } = R.gateUse(this.state, i), count = (ops: typeof holding) => ops.filter(o => route === undefined || o.route === route).length;
+    const any = holding.some(o => !routes.has(o.route));
+    const taken = [...routes].map(r => ({ soon: landing.some(o => o.route === r), blocking: any || holding.some(o => o.route === r) })).sort((x, y) => +x.soon - +y.soon);
+    return { total: R.gates(this.world, this.state, i), used, taken, landing: count(landing), holding: count(holding) };
   }
   /** Price of one more gate, null at the maximum. */
   gateCost(i: number): number | null { return B.gateCost[R.gates(this.world, this.state, i) - 1] ?? null; }

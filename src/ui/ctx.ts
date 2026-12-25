@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { Selection } from '../globe/Globe';
 import type { Sim } from '../sim/sim';
 import type { PlaneOp } from '../sim/state';
+import type { SoundName } from './sound';
 
 export type Dialog =
   | { kind: 'research' }
@@ -13,8 +14,8 @@ export interface Ctx {
   sel: Selection;
   /** Select and fly the globe to it. */
   select(s: Selection, fly?: boolean): void;
-  /** Runs a sim command; a string result is shown as an error toast. */
-  act(fn: () => unknown): void;
+  /** Runs a sim command; a string result is shown as an error toast. `sound` plays when it worked. */
+  act(fn: () => unknown, sound?: SoundName): void;
   /** Live place of a plane on its connection (0 = airport a, 1 = b); undefined while there is no globe. */
   planeAt(op: PlaneOp, km: number): number | undefined;
   dialog: Dialog;

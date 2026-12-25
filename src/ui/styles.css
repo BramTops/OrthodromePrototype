@@ -182,9 +182,9 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .pills { display: inline-flex; gap: 2px; width: 64px; height: 14px; flex: none; }
 .pills i { flex: 1; border-radius: 4px; background: rgba(0, 0, 0, 0.35); box-shadow: var(--groove); transition: background 0.4s, box-shadow 0.4s; }
 .pills i.on { background: var(--accent); box-shadow: var(--fill); }
-.pills.warn i.on { background: var(--warn); }
+.pills i.on.warn { background: var(--warn); }
 .pills i.on.soon { background: color-mix(in srgb, var(--accent) 60%, #10233a); }
-.pills.warn i.on.soon { background: color-mix(in srgb, var(--warn) 60%, #10233a); }
+.pills i.on.soon.warn { background: color-mix(in srgb, var(--warn) 60%, #10233a); }
 .rate .val { min-width: 58px; font-size: 12px; font-weight: 600; text-align: right; }
 .trend { width: 10px; font-size: 9px; text-align: center; }
 .card-bars { display: flex; flex-direction: column; gap: 5px; margin: 8px 0 2px; }
