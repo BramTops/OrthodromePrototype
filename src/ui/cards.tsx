@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
+import { holdShare } from '../sim/rules';
 import { Sim } from '../sim/sim';
 import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
@@ -199,22 +200,32 @@ function useFrame(draw: () => void) {
   }, []);
 }
 
-const HERO = { x: 80, y: 100, w: 240, h: 72 }; // arc in the 400 x 150 banner: start, span and height
+/** In the 400 x 150 banner: x of the airports, and the height of the first plane holding above one. */
+const HERO = { x: [62, 338], hold: 68 };
 
-/** Banner of a connection: its airports (a left, b right) with an arc between them and every plane at its live place. */
+/** Banner of a connection: its airports (a left, b right) with an arc between them and every plane in the air at its live place. */
 function RouteHero({ r }: { r: Route }) {
   const { sim, planeAt } = useGame();
-  const planes = useRef<SVGGElement>(null);
+  const planes = useRef<SVGGElement>(null), arc = useRef<SVGPathElement>(null);
+  const offsets = useRef(new WeakMap<Element, number[]>()), last = useRef(0); // x, y and angle of each plane relative to the arc
   useFrame(() => {
-    const holding = [0, 0]; // per direction
+    const now = performance.now(), ease = 1 - Math.exp((last.current - now) / 200);
+    last.current = now;
+    const holding = [0, 0], path = arc.current!, len = path.getTotalLength(); // holding per direction
     for (const g of (planes.current?.children ?? []) as Iterable<SVGGElement>) {
       const o = sim.state.planeOps.get(Number(g.dataset.id)), at = o && planeAt(o, r.dist);
-      g.style.visibility = at === undefined ? 'hidden' : '';
-      if (!o || at === undefined) continue;
-      const hold = o.mode === 'hold', behind = hold ? holding[o.dir]++ * 0.06 : 0; // they hold at one point: line up to stay visible
-      const t = Math.max(0, Math.min(1, at + (o.dir ? behind : -behind)));
-      const angle = Math.atan2(-4 * HERO.h * (1 - 2 * t), HERO.w) * 180 / Math.PI + (o.dir ? -90 : 90); // the icon points up
-      g.setAttribute('transform', `translate(${HERO.x + HERO.w * t} ${HERO.y - 4 * HERO.h * t * (1 - t)}) rotate(${angle})`);
+      const flies = !!o && at !== undefined && at > 0 && at < 1; // 0 and 1 = on the ground
+      g.style.visibility = flies ? '' : 'hidden';
+      if (!flies) { offsets.current.delete(g); continue; }
+      // Not o.mode: planeAt looks ahead of the last sim step
+      const hold = Math.abs((o.dir ? at : 1 - at) - holdShare(r.dist)) < 1e-9;
+      const p = path.getPointAtLength(at * len), p0 = path.getPointAtLength(at * len - 1), p1 = path.getPointAtLength(at * len + 1);
+      const tilt = Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180 / Math.PI;
+      // Holding planes are stacked, to stay visible
+      const target = hold ? [HERO.x[o.dir ? 0 : 1] - p.x, Math.max(14, HERO.hold - 14 * holding[o.dir]++) - p.y, -tilt] : [0, 0, 0];
+      const off = (offsets.current.get(g) ?? target).map((v, i) => v + (target[i] - v) * ease); // glides to and from the holding place
+      offsets.current.set(g, off);
+      g.setAttribute('transform', `translate(${p.x + off[0]} ${p.y + off[1]}) rotate(${tilt + off[2] + (o.dir ? -90 : 90)})`); // the icon points up
       g.classList.toggle('hold', hold);
     }
   });
@@ -222,8 +233,8 @@ function RouteHero({ r }: { r: Route }) {
     <div className="route-hero" aria-hidden="true">
       {[r.a, r.b].map(i => <AirportPreview key={i} step={airportModel(sim.gates(i).total, i)} />)}
       <svg viewBox="0 0 400 150">
-        <path d={`M${HERO.x} ${HERO.y}q${HERO.w / 2} ${-2 * HERO.h} ${HERO.w} 0`} />
-        <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-9 -9)"><PlaneIcon /></g></g>)}</g>
+        <path ref={arc} d={`M${HERO.x[0]} 108Q104 28 154 28H246Q296 28 ${HERO.x[1]} 108`} />
+        <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-13.5 -13.5)"><PlaneIcon /></g></g>)}</g>
       </svg>
     </div>
   );

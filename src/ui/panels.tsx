@@ -127,7 +127,7 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
 function Stat({ label, value, tone = '', title, graph, children }: { label: string; value?: ReactNode; tone?: string; title?: string; graph?: { color: string; on: boolean; toggle(): void }; children?: ReactNode }) {
   const body = <><small>{label}</small>{children ?? <b className={tone}>{value}</b>}</>;
   if (!graph) return <div className="well stat" title={title}>{body}</div>;
-  return <button className="well stat" title={title} aria-pressed={graph.on} style={graph.on ? { boxShadow: `inset 0 -3px ${graph.color}` } : undefined} onClick={graph.toggle}>{body}</button>;
+  return <button className="well stat" title={title} aria-pressed={graph.on} style={graph.on ? { boxShadow: `inset 0 -3px ${graph.color}, var(--sunk)` } : undefined} onClick={graph.toggle}>{body}</button>;
 }
 
 const KIND = { routes: 'route', airports: 'airport', destinations: 'destination' } as const;
