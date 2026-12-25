@@ -1,7 +1,7 @@
 // Sim facade: static world, queries and player commands. The simulation itself runs as scheduled systems
 // (systems/) over one plain-data state (state.ts); see gameplan.md §7 "Simulation architecture".
 // No rendering or DOM code here. tick(dtDays) advances a fraction of a day; rates are per day.
-import { B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance.ts';
+import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance.ts';
 import * as R from './rules.ts';
 import { Scheduler } from './scheduler.ts';
 import { createState, type Env, type Plane, type PlaneStats, type Queue, type Route, type SimState, type World } from './state.ts';
@@ -190,7 +190,7 @@ export class Sim {
   /** 'available' = its main airport can be served by an unlocked aircraft from an open airport. */
   countryStatus(cc: string): CountryStatus {
     if (this.ownedCountries.has(cc)) return 'owned';
-    const key = `${this.unlocked.size}|${this.researched.size}|${this.ownedCountries.size}`; // these only ever grow
+    const key = `${this.unlocked.size}|${this.researched.size}|${this.ownedCountries.size}|${[...this.state.runways.values()]}`; // these only ever grow
     if (this.availCache?.key !== key) this.availCache = { key, set: R.eligibleCountries(this.world, this.state) };
     return this.availCache.set.has(cc) ? 'available' : 'locked';
   }
@@ -210,7 +210,7 @@ export class Sim {
     const types = [Sim.type('sparrow')];
     return [...this.airportsByCountry.keys()].filter(cc => {
       const start = this.startAirports(cc);
-      return start.length === B.startAirports && [...this.airportsByCountry].some(([c, [main]]) => c !== cc && start.some(a => R.canServe(this.world, types, false, a, main.i)));
+      return start.length === B.startAirports && [...this.airportsByCountry].some(([c, [main]]) => c !== cc && start.some(a => R.canServe(this.world, this.state, types, false, a, main.i)));
     });
   }
 
@@ -218,14 +218,20 @@ export class Sim {
   startAirports(cc: string): number[] {
     const list = this.airportsByCountry.get(cc) ?? [], types = [Sim.type('sparrow')], out: number[] = [];
     while (out.length < B.startAirports) {
-      const next = list.find(a => !out.includes(a.i) && (!out.length || out.some(o => R.canServe(this.world, types, false, o, a.i))));
+      const next = list.find(a => !out.includes(a.i) && (!out.length || out.some(o => R.canServe(this.world, this.state, types, false, o, a.i))));
       if (!next) break;
       out.push(next.i);
     }
     return out;
   }
 
-  private runway(a: number, b: number) { return Math.min(this.airports[a].runway, this.airports[b].runway); }
+  /** Runway length of airport a, or the shortest of a and b. */
+  runway(a: number, b = a): number { return Math.min(R.runway(this.world, this.state, a), R.runway(this.world, this.state, b)); }
+  /** Extending the runway of airport i to what the next aircraft type needs, null when every type can land. */
+  runwayExtension(i: number): { type: AircraftType; cost: number } | null {
+    const type = AIRCRAFT.find(t => t.runway > this.runway(i)); // sorted by runway need
+    return type ? { type, cost: (type.runway - this.runway(i)) * B.runwayPerM } : null;
+  }
   /** What a new plane for this distance costs: it comes with the extra tanks when it needs them and they are researched
    *  (planes belong to a connection, so they cannot be upgraded before they are put on it). A string says why not. */
   offer(t: AircraftType, km: number, runway: number): Offer | string {
@@ -323,6 +329,12 @@ export class Sim {
     const e = this.spend(cost); if (e) return e;
     this.state.gates.set(i, R.gates(this.world, this.state, i) + 1); this.changed(); return null;
   }
+  extendRunway(i: number): Result {
+    const x = this.runwayExtension(i);
+    if (!this.unlocked.has(i) || !x) return 'Not possible';
+    const e = this.spend(x.cost); if (e) return e;
+    this.state.runways.set(i, x.type.runway); this.changed(); return null;
+  }
   /** Opens a connection with its first plane. */
   openRoute(a: number, b: number): number | string {
     const c = this.routeCheck(a, b);
@@ -368,6 +380,16 @@ export class Sim {
     const r = this.routes.find(x => x.id === p.route)!, types = this.unlockedTypes();
     const o = types.slice(types.findIndex(t => t.id === p.type) + 1).map(t => this.offer(t, r.dist, this.runway(r.a, r.b))).filter(x => typeof x !== 'string')[0];
     return o ? { ...o, price: o.price - this.sellValue(p) } : null;
+  }
+  /** Why each unlocked type above the plane's own cannot fly its connection, for when there is no replacement. Empty = it is the newest type. */
+  replacementBlocks(p: Plane): string[] {
+    const r = this.routes.find(x => x.id === p.route)!, types = this.unlockedTypes(), m = (v: number) => `${v.toLocaleString('en-US')} m`;
+    return types.slice(types.findIndex(t => t.id === p.type) + 1).flatMap(t => {
+      const why = this.offer(t, r.dist, this.runway(r.a, r.b));
+      if (typeof why !== 'string') return [];
+      const short = [r.a, r.b].filter(i => this.runway(i) < t.runway).map(i => `${this.airports[i].iata} (${m(this.runway(i))})`);
+      return [`${t.name}: ${why === 'Runway too short' ? `runway too short at ${short.join(' and ')}, needs ${m(t.runway)}` : why.toLowerCase()}`];
+    });
   }
   /** Swaps the plane for its replacement on the spot. The id stays, so position, direction and passengers do too. */
   replacePlane(planeId: number): Result {

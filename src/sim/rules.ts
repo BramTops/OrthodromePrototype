@@ -48,6 +48,9 @@ const size = (w: World, i: number) => (w.airports[i].large ? 'L' : 'M');
 /** Planes that can be at airport i at the same time. */
 export function gates(w: World, s: SimState, i: number): number { return s.gates.get(i) ?? B.gatesStart[size(w, i)]; }
 
+/** Length of airport i's runway in metres. */
+export function runway(w: World, s: SimState, i: number): number { return s.runways.get(i) ?? w.airports[i].runway; }
+
 /** Where the current leg of a plane starts and ends. */
 export const origin = (op: PlaneOp) => (op.dir ? op.b : op.a);
 export const goal = (op: PlaneOp) => (op.dir ? op.a : op.b);
@@ -77,9 +80,9 @@ export function holdShare(km: number): number { return Math.min(B.holdMaxShare, 
 export function queueSoft(w: World, s: SimState, i: number): number { return B.queueSoft[size(w, i)][(s.capLevel.get(i) ?? 1) - 1]; }
 
 /** Some unlocked aircraft can fly a-b: range (with researched tanks) and both runways. */
-export function canServe(w: World, types: AircraftType[], tanks: boolean, a: number, b: number): boolean {
-  const d = distance(w, a, b), runway = Math.min(w.airports[a].runway, w.airports[b].runway);
-  return types.some(t => t.range * (tanks ? UPGRADE_EFFECT.tanks.range! : 1) >= d && t.runway <= runway);
+export function canServe(w: World, s: SimState, types: AircraftType[], tanks: boolean, a: number, b: number): boolean {
+  const d = distance(w, a, b), len = Math.min(runway(w, s, a), runway(w, s, b));
+  return types.some(t => t.range * (tanks ? UPGRADE_EFFECT.tanks.range! : 1) >= d && t.runway <= len);
 }
 export function unlockedTypes(s: SimState): AircraftType[] {
   return AIRCRAFT.filter(t => t.id === 'sparrow' || RESEARCH.some(r => r.unlocksType === t.id && s.researched.has(r.id)));
@@ -90,7 +93,7 @@ export function openable(w: World, s: SimState, countries: Iterable<string>): nu
   const types = unlockedTypes(s), tanks = s.researched.has('tanks'), open = [...s.unlocked];
   const entered = new Set([...open, ...s.upcoming.map(u => u.i)].map(i => w.airports[i].cc));
   return [...countries].flatMap(cc => (w.airportsByCountry.get(cc) ?? []).slice(0, entered.has(cc) ? undefined : 1)).map(a => a.i)
-    .filter(i => !s.unlocked.has(i) && !s.upcoming.some(u => u.i === i) && open.some(o => canServe(w, types, tanks, o, i)));
+    .filter(i => !s.unlocked.has(i) && !s.upcoming.some(u => u.i === i) && open.some(o => canServe(w, s, types, tanks, o, i)));
 }
 /** Countries the player can expand to now. */
 export function eligibleCountries(w: World, s: SimState): Set<string> {

@@ -56,6 +56,7 @@ export interface SimState {
   unlocked: Set<number>; // open airports; also written by worldGrowth
   capLevel: Map<number, number>; // queue level
   gates: Map<number, number>; // only airports that got extra ones, see rules.gates
+  runways: Map<number, number>; // metres; only airports that extended theirs, see rules.runway
   routes: Route[];
   planes: Plane[];
   nextId: number;
@@ -94,7 +95,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
   return {
     seed, rng: seed,
     started: false, day: 0, cash: startCash, era: 1,
-    researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(), gates: new Map(),
+    researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(), gates: new Map(), runways: new Map(),
     routes: [], planes: [], nextId: 1,
     opened: new Map(), upcoming: [], growth: 0, mustExpand: false,
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,

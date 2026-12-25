@@ -32,6 +32,7 @@ export const B = {
   holdKm: 45, // the holding pattern starts this far before the airport (at most holdMaxShare of the connection)
   holdMaxShare: 0.4,
   capUpgrade: [200_000, 500_000],
+  runwayPerM: 1_000, // price per metre of runway extension
   queueSoft: { M: [50, 100, 200], L: [100, 200, 400] }, // soft cap per queue (each connection, and the one without a connection), per queue level; more can wait, but that is overflow
   rateDays: 2.5, // time constant of all measured rates (travellers, demand, revenue per day); owner: average of the last 5 days (an exponential average is as smooth as a plain one over twice its time constant)
   repStart: 50,

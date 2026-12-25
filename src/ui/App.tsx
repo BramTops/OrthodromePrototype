@@ -62,7 +62,7 @@ export function App() {
 
 /** Popup while dragging a new connection: price for the distance so far, or for the airport the drag snapped to. */
 function quote(sim: Sim, from: number, to: number | null, km: number): { html: string; ok: boolean } {
-  const c = to === null ? sim.connectionCost(km, sim.airports[from].runway) : sim.routeCheck(from, to);
+  const c = to === null ? sim.connectionCost(km, sim.runway(from)) : sim.routeCheck(from, to);
   const why = c.reason || (sim.cash < ('cost' in c ? c.cost : c.total) ? 'Not enough cash' : '');
   const name = (i: number) => sim.airports[i].iata;
   const demand = to === null ? 0 : sim.appearing(from, to) + sim.appearing(to, from), gain = to === null ? 0 : sim.previewConnect(from, to);

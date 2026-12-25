@@ -75,12 +75,14 @@ function Upgrades({ children }: { children: ReactNode }) {
 /** Banner of an airport: its model. */
 function AirportHero({ i }: { i: number }) {
   const { sim, act } = useGame();
-  const gates = sim.gates(i).total, gateCost = sim.gateCost(i), lvl = sim.capLevel.get(i) ?? 1;
+  const gates = sim.gates(i).total, gateCost = sim.gateCost(i), lvl = sim.capLevel.get(i) ?? 1, ext = sim.runwayExtension(i);
   const upgrades = [
     { name: 'Extra gate', from: gates, to: gates + 1, cost: gateCost, buy: () => sim.addGate(i),
       desc: 'Planes that can be here at the same time, at most one per connection. The others hold in front of the airport.' },
     { name: 'Longer queues', from: sim.queueSoft(i), to: B.queueSoft[sim.airports[i].large ? 'L' : 'M'][lvl], cost: B.capUpgrade[lvl - 1] ?? null, buy: () => sim.upgradeAirport(i),
       desc: 'People that can wait for each connection before the queue overflows.' },
+    { name: 'Extend runway', from: sim.runway(i), to: ext?.type.runway ?? 0, cost: ext?.cost ?? null, buy: () => sim.extendRunway(i),
+      desc: ext ? `In metres. Long enough for the ${ext.type.name}${sim.unlockedTypes().includes(ext.type) ? '' : ' (not researched yet)'}. A connection needs it at both airports.` : '' },
   ].flatMap(u => (u.cost === null ? [] : [{ ...u, cost: u.cost }]));
   return (
     <div className="hero">
@@ -168,7 +170,7 @@ function BuyRow({ id }: { id: number }) {
   const { sim, act } = useGame();
   const [pick, setPick] = useState('');
   const r = sim.routes.find(x => x.id === id)!;
-  const runway = Math.min(sim.airports[r.a].runway, sim.airports[r.b].runway);
+  const runway = sim.runway(r.a, r.b);
   const types = sim.unlockedTypes(), offers = types.map(t => ({ t, o: sim.offer(t, r.dist, runway) })).reverse();
   const { t, o } = offers.find(x => x.t.id === pick) ?? offers.find(x => typeof x.o !== 'string') ?? offers[0];
   const why = sim.canBuyFor(t.id, id), included = typeof o === 'string' ? [] : o.upgrades;
@@ -281,7 +283,7 @@ function PlaneTrack({ p }: { p: Plane }) {
 function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) {
   const { sim, act, select } = useGame();
   const upgrades = RESEARCH.filter(u => u.upgrade && sim.researched.has(u.id));
-  const next = sim.replacement(p), lost = upgrades.filter(u => p.upgrades.includes(u.upgrade!) && !next?.upgrades.includes(u.upgrade!));
+  const next = sim.replacement(p), blocks = next ? [] : sim.replacementBlocks(p), lost = upgrades.filter(u => p.upgrades.includes(u.upgrade!) && !next?.upgrades.includes(u.upgrade!));
   return (
     <div className="plane">
       <div className="row-main">
@@ -289,6 +291,7 @@ function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) 
         {next && <button className="btn small sym" aria-label="Upgrade" disabled={sim.cash < next.price}
           title={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. The price is the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
           onClick={() => act(() => sim.replacePlane(p.id), 'upgrade')}>↑</button>}
+        {blocks.length > 0 && <button className="btn small sym" aria-label="Upgrade" disabled title={`No upgrade possible. ${blocks.join('. ')}`}>↑</button>}
         <button className="btn small danger sym" aria-label="Sell" title={`Sell for +${money(sim.sellValue(p))} (${B.sellFactor * 100}% of its price)${last ? `. Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : ''}`}
           onClick={() => { act(() => sim.sellPlane(p.id), 'sell'); if (last) select(null, false); }}>$</button>
       </div>

@@ -596,7 +596,7 @@ export class Globe {
 
     const upcoming = new Set(sim.upcoming.map(u => u.i));
     // Country statuses only change when airports/countries are unlocked or range changes
-    const stateKey = `${sim.started}|${[...sim.unlocked].join(',')}|${[...sim.ownedCountries].join(',')}|${sim.reach()}|${[...upcoming].join(',')}`;
+    const stateKey = `${sim.started}|${[...sim.unlocked].join(',')}|${[...sim.ownedCountries].join(',')}|${sim.reach()}|${[...sim.state.runways].join(';')}|${[...upcoming].join(',')}`;
     const over = sim.overflowing();
     this.alerts = over.size;
     const counting = new Map<number, 'soon' | 'over' | 'drain'>([...[...upcoming].map(i => [i, 'soon'] as const), ...over]);
