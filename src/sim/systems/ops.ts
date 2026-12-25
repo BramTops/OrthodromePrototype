@@ -7,7 +7,7 @@ import { B } from '../balance.ts';
 import { deboard, payLeg } from '../passengers.ts';
 import { gateAt, goal, hasGate, holdShare, operates, origin, planeStats, roundTrips } from '../rules.ts';
 import type { SystemDef } from '../scheduler.ts';
-import type { Env, Plane, PlaneOp } from '../state.ts';
+import type { Env, Measured, Plane, PlaneOp } from '../state.ts';
 
 const GROUND_DAYS = B.boardingH / 24, BOARD_DAYS = GROUND_DAYS / 2, DEBOARD_DAYS = GROUND_DAYS - BOARD_DAYS;
 export const HOLD_DAYS = B.holdH / 24;
@@ -34,17 +34,23 @@ function place(op: PlaneOp, leg: number, phase: number) {
   else { op.mode = 'fly'; op.left = half - x; op.dur = leg; }
 }
 
+/** One tick of the second averaging: the shown rates follow the first average, so a departure does not make them jump. `k` = decay of each. */
+function average(m: Measured, k: number) {
+  m.pax += (m.newPax - m.pax) * (1 - k); m.newPax *= k;
+  m.revenue += (m.newRevenue - m.revenue) * (1 - k); m.newRevenue *= k;
+}
+
 interface Unit { op: PlaneOp; seats: number; speed: number; leg: number }
 
 export const ops: SystemDef<Env> = {
   id: 'ops',
   every: 0,
   run({ world, state: s }, ctx) {
-    const dt = ctx.dt, decay = Math.exp(-dt / B.rateDays);
+    const dt = ctx.dt, decay = Math.exp(-dt / B.rateDays), half = B.rateDays / 2, k = Math.exp(-dt / half); // two averages of half the time: same delay as one
     const planes = new Map(s.planes.map(p => [p.id, p]));
     const live = new Set<number>();
     s.earned = 0;
-    s.measured.pax *= decay; s.measured.revenue *= decay; s.delivered.rate *= decay;
+    average(s.measured, k); s.delivered.rate *= decay;
     for (const q of s.queues.values()) q.joined *= decay;
     for (const q of s.unrouted.values()) q.joined *= decay;
     const start = ctx.day - dt;
@@ -54,8 +60,8 @@ export const ops: SystemDef<Env> = {
       deboard(world, s, origin(op), op.pax.splice(0, Math.ceil(op.pax.length * (1 - aboard(op.left) / aboard(before)) - 1e-6)));
     for (const r of s.routes) {
       let m = s.routeOps.get(r.id);
-      if (!m) s.routeOps.set(r.id, m = { pax: 0, revenue: 0 });
-      m.pax *= decay; m.revenue *= decay;
+      if (!m) s.routeOps.set(r.id, m = { pax: 0, revenue: 0, newPax: 0, newRevenue: 0 });
+      average(m, k);
       if (!operates(s, r)) continue;
       const board = ({ op, seats }: Unit) => {
         const want = Math.floor(seats * Math.min(1, (1 - op.left / BOARD_DAYS) / MOVING) + 1e-6) - op.pax.length;
@@ -65,8 +71,8 @@ export const ops: SystemDef<Env> = {
         const on = q.pax.splice(0, want);
         for (const p of on) { rev += payLeg(world, s, p, origin(op), goal(op), r.dist); op.pax.push(p); }
         s.earned += rev;
-        for (const x of [m, s.measured]) { x.pax += on.length / B.rateDays; x.revenue += rev / B.rateDays; }
-        op.revenue += rev / B.rateDays;
+        for (const x of [m, s.measured]) { x.newPax += on.length / half; x.newRevenue += rev / half; }
+        op.newRevenue += rev / half;
       };
       const fix = holdShare(r.dist);
       /** At the holding pattern, on arrival or after a round: on to the airport, or (another) round. */
@@ -92,11 +98,11 @@ export const ops: SystemDef<Env> = {
           if (op.mode === 'hold') op.dur = leg;
           phase.set(op, phaseOf(op, leg));
         } else {
-          op = { route: r.id, a: r.a, b: r.b, dir: 0, mode: 'fly', left: leg, dur: leg, pax: [], revenue: 0, load: 0 };
+          op = { route: r.id, a: r.a, b: r.b, dir: 0, mode: 'fly', left: leg, dur: leg, pax: [], revenue: 0, newRevenue: 0, load: 0 };
           s.planeOps.set(id, op);
           fresh.add(op);
         }
-        op.revenue *= decay;
+        op.revenue += (op.newRevenue - op.revenue) * (1 - k); op.newRevenue *= k;
         live.add(id);
         const u = { op, seats: st.seats, speed: st.speed, leg };
         units.push(u);

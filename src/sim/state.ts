@@ -18,9 +18,9 @@ export interface Queue { at: number; pax: Passenger[]; joined: number; over: num
 /** A plane on a route: deboards (people from the previous leg) and boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg.
  *  Without a free gate at the end of the leg it flies rounds there first ('hold'). `left` = days left of the mode, `dur` = length of the mode
  *  (holding: of the whole leg). `cleared` = flying with a gate reserved, `since` = day it started holding. */
-export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly' | 'hold'; left: number; dur: number; cleared?: boolean; since?: number; pax: Passenger[]; revenue: number; load: number }
-/** Measured from actual boardings, per day (exponential average over B.rateDays). */
-export interface Measured { pax: number; revenue: number }
+export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly' | 'hold'; left: number; dur: number; cleared?: boolean; since?: number; pax: Passenger[]; revenue: number; newRevenue: number; load: number }
+/** Measured from actual boardings, per day: averaged twice over half of B.rateDays. `new...` = after the first average only (jumps at every departure). */
+export interface Measured { pax: number; revenue: number; newPax: number; newRevenue: number }
 /** Company figures at one moment: day, travellers/day, reputation, profit/day, cash. */
 export type Figures = [day: number, travellers: number, reputation: number, profit: number, cash: number];
 /** Travel tables between the n open airports; arrays are indexed [target * n + node], both positions in `nodes`. */
@@ -101,7 +101,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
     spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },
-    planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0 }, earned: 0, rosters: new Map(),
+    planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0, newPax: 0, newRevenue: 0 }, earned: 0, rosters: new Map(),
     reputation: repStart, repRate: 0, over: false, history: { recent: [], daily: [] },
   };
 }

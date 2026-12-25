@@ -10,7 +10,12 @@ interface Save { version: number; airports: Airport[]; state: Partial<SimState> 
  *  saved part changes, or an id in it (aircraft, upgrade, research) disappears. It only has to make the save loadable, not
  *  fair: remove what is gone, add what is new with a default. Not needed for a new top-level field of SimState (gets its
  *  value from createState) or for the DERIVED ones. */
-const MIGRATIONS: ((save: any) => void)[] = [];
+const MIGRATIONS: ((save: any) => void)[] = [
+  ({ state: s }) => { // rates are averaged twice: start the first average at the shown value
+    for (const m of [s.measured, ...s.routeOps.values()]) { m.newPax = m.pax; m.newRevenue = m.revenue; }
+    for (const op of s.planeOps.values()) op.newRevenue = op.revenue;
+  },
+];
 const VERSION = MIGRATIONS.length + 1;
 
 /** Not saved: Sim.restore lets the systems rebuild these. */

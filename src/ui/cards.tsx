@@ -60,10 +60,21 @@ function Close() {
   return <button className="icon close" title="Close (Esc)" onClick={() => select(null, false)}>✕</button>;
 }
 
-/** Model of the airport, with the button that opens the list of upgrades, left of the panel. */
+/** Button in the banner that opens the list of upgrades, left of the panel. */
+function Upgrades({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button className={'btn primary' + (open ? ' on' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>Upgrades</button>
+    {open && <div className="upgrades pane">
+      <div className="panel-head"><h3>Upgrades</h3><button className="icon" title="Close" onClick={() => setOpen(false)}>✕</button></div>
+      {children}
+    </div>}
+  </>;
+}
+
+/** Banner of an airport: its model. */
 function AirportHero({ i }: { i: number }) {
   const { sim, act } = useGame();
-  const [open, setOpen] = useState(false);
   const gates = sim.gates(i).total, gateCost = sim.gateCost(i), lvl = sim.capLevel.get(i) ?? 1;
   const upgrades = [
     { name: 'Extra gate', from: gates, to: gates + 1, cost: gateCost, buy: () => sim.addGate(i),
@@ -72,18 +83,16 @@ function AirportHero({ i }: { i: number }) {
       desc: 'People that can wait for each connection before the queue overflows.' },
   ].flatMap(u => (u.cost === null ? [] : [{ ...u, cost: u.cost }]));
   return (
-    <div className="airport-hero">
+    <div className="hero">
       <AirportPreview step={airportModel(gates, i)} />
-      {sim.unlocked.has(i) && <button className={'btn primary' + (open ? ' on' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>Upgrades</button>}
-      {open && <div className="upgrades pane">
-        <div className="panel-head"><h3>Upgrades</h3><button className="icon" title="Close" onClick={() => setOpen(false)}>✕</button></div>
+      {sim.unlocked.has(i) && <Upgrades>
         {upgrades.map(u => (
           <button key={u.name} className="btn" disabled={sim.cash < u.cost} title={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy)}>
             <b>{u.name} <span className="dim">{num(u.from)} → {num(u.to)}</span></b><b>{money(u.cost)}</b><small>{u.desc}</small>
           </button>
         ))}
         {!upgrades.length && <div className="empty">Fully upgraded</div>}
-      </div>}
+      </Upgrades>}
     </div>
   );
 }
@@ -150,12 +159,11 @@ function RouteItem({ id }: { id: number }) {
       {waits.length > 0 && <p className="dim">Starts operating when {waits.map(i => sim.airports[i].iata).join(' and ')} opens. Until then it costs nothing.</p>}
       <h4>Planes <span className="dim">{planes.length}{planes.length === 1 && ' · selling the last one closes the connection'}</span></h4>
       {planes.map(p => <PlaneRow key={p.id} p={p} last={planes.length === 1} loss={loss} />)}
-      <BuyRow key={id} id={id} />
     </Item>
   );
 }
 
-/** Placeholder for the next plane, as large as a PlaneRow: the newest type that can fly here, or another one from the dropdown. */
+/** Upgrade that adds a plane to the connection: the newest type that can fly here, or another one from the dropdown. */
 function BuyRow({ id }: { id: number }) {
   const { sim, act } = useGame();
   const [pick, setPick] = useState('');
@@ -166,7 +174,8 @@ function BuyRow({ id }: { id: number }) {
   const why = sim.canBuyFor(t.id, id), included = typeof o === 'string' ? [] : o.upgrades;
   const upgrades = RESEARCH.filter(u => u.upgrade && sim.researched.has(u.id));
   return (
-    <div className="plane new">
+    <div className="plane">
+      <h4>Add plane to this connection</h4>
       <div className="row-main">
         <span className="row-label"><PlaneIcon />
           <select className="btn small" aria-label="Plane to buy" value={t.id} onChange={e => setPick(e.target.value)}>
@@ -200,8 +209,8 @@ function useFrame(draw: () => void) {
   }, []);
 }
 
-/** In the 400 x 150 banner: x of the airports, and the height of the first plane holding above one. */
-const HERO = { x: [62, 338], hold: 68 };
+/** In the 400 x 205 banner: x of the airports, and the height of the first plane holding above one. */
+const HERO = { x: [62, 338], hold: 78 };
 
 /** Banner of a connection: its airports (a left, b right) with an arc between them and every plane in the air at its live place. */
 function RouteHero({ r }: { r: Route }) {
@@ -230,12 +239,15 @@ function RouteHero({ r }: { r: Route }) {
     }
   });
   return (
-    <div className="route-hero" aria-hidden="true">
-      {[r.a, r.b].map(i => <AirportPreview key={i} step={airportModel(sim.gates(i).total, i)} />)}
-      <svg viewBox="0 0 400 150">
-        <path ref={arc} d={`M${HERO.x[0]} 108Q104 28 154 28H246Q296 28 ${HERO.x[1]} 108`} />
-        <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-13.5 -13.5)"><PlaneIcon /></g></g>)}</g>
-      </svg>
+    <div className="hero">
+      <div className="route-hero" aria-hidden="true">
+        {[r.a, r.b].map(i => <AirportPreview key={i} step={airportModel(sim.gates(i).total, i)} />)}
+        <svg viewBox="0 0 400 205">
+          <path ref={arc} d={`M${HERO.x[0]} 118Q104 30 154 30H246Q296 30 ${HERO.x[1]} 118`} />
+          <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-13.5 -13.5)"><PlaneIcon /></g></g>)}</g>
+        </svg>
+      </div>
+      <Upgrades><BuyRow id={r.id} /></Upgrades>
     </div>
   );
 }

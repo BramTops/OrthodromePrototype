@@ -203,33 +203,28 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .track i { position: absolute; top: 50%; left: 0; display: flex; font-size: 16px; }
 .track .ico { margin: 0; }
 .track .hold .ico { color: var(--warn); }
-.plane .row-main { height: 26px; } /* same with a dropdown (.new) as with a name */
-.plane.new { background: none; box-shadow: none; outline: 1px dashed rgba(255, 255, 255, 0.25); outline-offset: -1px; }
-.plane.new .pbar i { background: #465365; }
-.plane.new .val, .plane.new select, .plane.new .ico { color: #8391a3; }
-.plane.new small { color: #8391a3; }
+.plane .row-main { height: 26px; }
 .chip:disabled { opacity: 0.45; cursor: default; }
 .types { flex: none; }
 .row.check { display: flex; align-items: center; gap: 8px; }
 .row.check .row-main { flex: 1; }
 
-.airport-preview {
-  display: block; width: 100%; max-height: 28vh; object-fit: contain;
-  background: radial-gradient(ellipse, #385461, #1a303f 75%); box-shadow: var(--sunk);
-}
-.airport-hero { position: relative; }
-.airport-hero > .btn { position: absolute; left: 10px; bottom: 10px; background: #1d5470; }
-.airport-hero > .btn:hover, .airport-hero > .btn.on { background: #26698b; }
+.airport-preview { display: block; width: 100%; max-height: 28vh; object-fit: contain; }
+.hero { position: relative; background: radial-gradient(ellipse, #385461, #1a303f 75%); box-shadow: var(--sunk); }
+.hero > .btn { position: absolute; left: 10px; bottom: 10px; background: #1d5470; }
+.hero > .btn:hover, .hero > .btn.on { background: #26698b; }
 /* Left of the detail panel. Fixed, because the panel and its cards clip anything that sticks out */
 .upgrades { position: fixed; top: 10px; right: calc(var(--side) + 20px); width: 300px; padding-bottom: 8px; animation: upgrades-in 0.18s ease-out; }
-.upgrades .btn { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: calc(100% - 16px); margin: 8px 8px 0; padding: 9px 12px; text-align: left; white-space: normal; }
-.upgrades small { grid-column: 1 / -1; color: var(--dim); }
+.upgrades > .btn { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: calc(100% - 16px); margin: 8px 8px 0; padding: 9px 12px; text-align: left; white-space: normal; }
+.upgrades > .btn small { grid-column: 1 / -1; color: var(--dim); }
+.upgrades .plane { margin: 8px 8px 0; }
+.upgrades h4 { margin: 0 0 6px; }
 @keyframes upgrades-in { from { opacity: 0; transform: translateX(20px); } }
 @media (prefers-reduced-motion: reduce) { .upgrades { animation: none; } }
 @media (max-width: 700px) { .upgrades { top: 60px; right: 20px; } } /* no room beside the panel: over it */
-/* The two canvases side by side at the bottom, the arc over them */
-.route-hero { position: relative; display: flex; justify-content: space-between; align-items: flex-end; aspect-ratio: 400 / 150; background: radial-gradient(ellipse, #385461, #1a303f 75%); box-shadow: var(--sunk); }
-.route-hero .airport-preview { width: 28%; margin: 0 1.5% 1.5%; background: none; box-shadow: none; }
+/* The two canvases side by side above the button, the arc over them. As high as the banner of an airport (canvas of 860 x 440, at most 28vh) */
+.route-hero { position: relative; display: flex; justify-content: space-between; align-items: flex-end; width: min(100%, 28vh * 860 / 440); margin: 0 auto; aspect-ratio: 860 / 440; }
+.route-hero .airport-preview { width: 28%; margin: 0 1.5% 12.5%; }
 .route-hero svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .route-hero path { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; stroke-dasharray: 5 5; }
 .route-hero .ico { font-size: 27px; overflow: visible; }
