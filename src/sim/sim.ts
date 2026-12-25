@@ -418,7 +418,10 @@ export class Sim {
     if (!this.researched.has(u)) return 'Not researched';
     if (p.upgrades.includes(u)) return 'Already applied';
     const e = this.spend(this.upgradeCost(p)); if (e) return e;
-    p.upgrades.push(u); this.changed('fleet'); return null;
+    const seats = this.planeStats(p).seats, op = this.state.planeOps.get(planeId);
+    p.upgrades.push(u);
+    if (op) op.load *= seats / this.planeStats(p).seats; // same people, other number of seats
+    this.changed('fleet'); return null;
   }
   /** Applies to as many planes as cash allows; returns how many were upgraded. */
   applyUpgradeFleet(u: UpgradeId): number {
