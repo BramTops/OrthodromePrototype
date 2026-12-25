@@ -345,7 +345,7 @@ Planes stay on their connection and sell for 50%. A new plane includes Extra tan
 
 | Research | Cost | Effect |
 |---|---|---|
-| Cabin layout | $400K | +15% seats |
+| Cabin layout | $400K | +25% seats |
 | Engine tuning | $500K | +10% speed |
 | Extra tanks | $600K | +25% range |
 | Efficiency | $800K | -10% operating cost |

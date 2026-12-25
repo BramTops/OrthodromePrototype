@@ -67,7 +67,7 @@ export interface Research {
 export const RESEARCH: Research[] = [
   { id: 'heron', name: 'Heron 28', cost: 300_000, desc: 'Unlocks the Heron 28: 32 seats, 2,400 km.', requires: [], unlocksType: 'heron' },
   { id: 'albatross', name: 'Albatross 60', cost: 1_500_000, desc: 'Unlocks the Albatross 60: 60 seats, 5,500 km.', requires: ['heron'], unlocksType: 'albatross' },
-  { id: 'cabin', name: 'Cabin layout', cost: 400_000, desc: '+15% seats.', requires: [], upgrade: 'cabin' },
+  { id: 'cabin', name: 'Cabin layout', cost: 400_000, desc: '+25% seats.', requires: [], upgrade: 'cabin' },
   { id: 'tuning', name: 'Engine tuning', cost: 500_000, desc: '+10% speed.', requires: [], upgrade: 'tuning' },
   { id: 'tanks', name: 'Extra tanks', cost: 600_000, desc: '+25% range.', requires: [], upgrade: 'tanks' },
   { id: 'efficiency', name: 'Efficiency', cost: 800_000, desc: '-10% operating cost.', requires: [], upgrade: 'efficiency' },
@@ -78,7 +78,7 @@ export const RESEARCH: Research[] = [
 ];
 
 export const UPGRADE_EFFECT: Record<UpgradeId, { seats?: number; speed?: number; range?: number; cost?: number }> = {
-  cabin: { seats: 1.15 },
+  cabin: { seats: 1.25 },
   tuning: { speed: 1.1 },
   tanks: { range: 1.25 },
   efficiency: { cost: 0.9 },
