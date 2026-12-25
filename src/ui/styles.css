@@ -313,7 +313,6 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
   .slots { animation: reveal-saves .2s ease-out; }
   @keyframes reveal-saves { from { opacity: 0; translate: 0 14px; } }
 }
-.save.empty { padding: 14px; gap: 14px; color: var(--dim); border: 1px dashed #ffffff30; border-radius: 7px; }
 .splash nav button { display: flex; justify-content: space-between; align-items: center; padding: 16px 21px; border: 1px solid #99dfff38; border-radius: 9px; background: #10233ad9; font-size: 18px; font-weight: 600; cursor: pointer; transition: background .2s; box-shadow: var(--raised); }
 .splash nav button:not(:disabled):hover, .splash nav button:focus-visible { background: #164263; }
 .splash nav button:disabled { opacity: .55; cursor: default; }
@@ -330,8 +329,11 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .start .row { display: block; width: 100%; text-align: left; background: transparent; border: none; }
 .start .row:hover, .start .row.active { background: #19415c; }
 .start .btn.big { padding: 16px; font-size: 18px; white-space: normal; }
-.save { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.save .btn { flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; gap: 14px; padding: 10px 14px; font-size: 16px; }
+.save { position: relative; display: flex; align-items: center; }
+.save + .save { margin-top: 6px; }
+.save .btn { flex: 1; min-width: 0; text-align: left; display: flex; align-items: center; gap: 14px; padding: 10px 50px 10px 14px; font-size: 16px; }
+.save .icon { position: absolute; right: 10px; padding: 6px; }
+.save .icon .ico { display: block; margin: 0; color: inherit; font-size: 18px; }
 .save strong { font-size: 22px; font-style: italic; }
 @media (max-width: 720px) {
   .start { inset: auto 3vw 2vh; transform: none; width: auto; max-height: 44vh; padding: 12px; }
@@ -362,9 +364,13 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .notification .icon { flex: none; }
 .notification .icon .ico { margin: 0; color: inherit; font-size: 16px; }
 .notification.over { border-color: var(--warn); }
-.notification.over .open .ico { color: var(--warn); }
+.notification.over .ring { color: var(--warn); }
 .notification.drain { border-color: var(--bad); }
-.notification.drain .open .ico { color: var(--bad); }
+.notification.drain .ring { color: var(--bad); }
+/* Countdown around the icon, fills clockwise: --share 0..1 */
+.ring { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 6px; vertical-align: middle; color: #2be3a8; }
+.ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(currentColor calc(var(--share) * 1turn), rgba(255, 255, 255, 0.14) 0); mask: radial-gradient(closest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); }
+.ring .ico { margin: 0; color: inherit; }
 @keyframes note-in { from { transform: translateX(calc(-100% - 10px)); } }
 @keyframes note-out { to { transform: translateX(calc(-100% - 10px)); } }
 @keyframes note-collapse { to { height: 0; } }

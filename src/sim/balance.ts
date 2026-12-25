@@ -35,10 +35,10 @@ export const B = {
   queueSoft: { M: [50, 100, 200], L: [100, 200, 400] }, // soft cap per queue (each connection, and the one without a connection), per queue level; more can wait, but that is overflow
   rateDays: 2.5, // time constant of all measured rates (travellers, demand, revenue per day); owner: average of the last 5 days (an exponential average is as smooth as a plain one over twice its time constant)
   repStart: 50,
-  overflowGraceDays: 3, // a queue may overflow this long before it costs reputation; the clock runs back at the same speed below the cap
-  repDrain: 0.25, // points/day per queue in sustained overflow, plus repDrainExcess per 100% above the cap (up to 300%), up to doubled over another grace period
-  repDrainExcess: 0.5,
-  repDrainMax: 3, // points/day over all queues together: always leaves time to react
+  overflowGraceDays: 2, // a queue may overflow this long before it costs reputation; the clock runs back at the same speed below the cap
+  repDrain: 48, // points/day per airport at full speed (100 to 0 in 20 real seconds at 10x); airports add up without a maximum (owner)
+  repDrainStart: 0.1, // share of repDrain when the loss starts
+  repRampDays: 2, // from there to full speed
   repRecover: 1, // points/day while no queue has sustained overflow
   upgradeApplyFactor: 0.1, // per plane, share of plane price
 };

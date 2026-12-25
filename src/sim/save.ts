@@ -4,7 +4,8 @@ import { Sim } from './sim.ts';
 import type { SimState } from './state.ts';
 import type { Airport, WorldData } from './types.ts';
 
-interface Save { version: number; airports: Airport[]; state: Partial<SimState> }
+/** `savedAt` (ms) is missing in older saves. */
+interface Save { version: number; savedAt?: number; airports: Airport[]; state: Partial<SimState> }
 
 /** MIGRATIONS[n] changes a save of version n + 1 into version n + 2, in place. Append one whenever the structure of a
  *  saved part changes, or an id in it (aircraft, upgrade, research) disappears. It only has to make the save loadable, not
@@ -23,12 +24,12 @@ const DERIVED = new Set<string>(['routeCap', 'edges', 'groups', 'connected', 'ro
 
 export function serialize(sim: Sim): string {
   const state = Object.fromEntries(Object.entries(sim.state).filter(([k]) => !DERIVED.has(k)));
-  return JSON.stringify({ version: VERSION, airports: sim.airports, state } satisfies Save,
+  return JSON.stringify({ version: VERSION, savedAt: Date.now(), airports: sim.airports, state } satisfies Save,
     (_, v) => (v instanceof Map ? { $map: [...v] } : v instanceof Set ? { $set: [...v] } : v));
 }
 
 /** Throws when the save is damaged or comes from a newer version of the game. */
-export function deserialize(text: string, { airports, countries }: WorldData): Sim {
+export function deserialize(text: string, { airports, countries }: WorldData): { sim: Sim; savedAt?: number } {
   const save: Save = JSON.parse(text, (_, v) => (v?.$map ? new Map(v.$map) : v?.$set ? new Set(v.$set) : v));
   if (!(save.version >= 1 && save.version <= VERSION)) throw new Error(`Unknown save version ${save.version}`);
   for (const migrate of MIGRATIONS.slice(save.version - 1)) migrate(save);
@@ -37,5 +38,5 @@ export function deserialize(text: string, { airports, countries }: WorldData): S
   for (const a of save.airports) a.shortName = labels.get(a.iata) ?? (a.shortName || a.city || a.name);
   const sim = new Sim({ airports: save.airports, countries });
   sim.restore(save.state);
-  return sim;
+  return { sim, savedAt: save.savedAt };
 }

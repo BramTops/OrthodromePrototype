@@ -101,6 +101,10 @@ export function eligibleCountries(w: World, s: SimState): Set<string> {
 export function queueLevel(q: Queue, soft: number): 'ok' | 'over' | 'drain' {
   return q.pax.length <= soft ? 'ok' : q.over < B.overflowGraceDays ? 'over' : 'drain';
 }
+/** How far an overflow clock is towards costing reputation ('over'), or from there towards the full loss speed ('drain'), 0..1. */
+export function overflowShare(over: number, level: 'over' | 'drain'): number {
+  return Math.max(0, Math.min(1, level === 'over' ? over / B.overflowGraceDays : (over - B.overflowGraceDays) / B.repRampDays));
+}
 /** Every queue, including the people waiting without a connection. */
 export function allQueues(s: SimState): Queue[] { return [...s.queues.values(), ...s.unrouted.values()]; }
 

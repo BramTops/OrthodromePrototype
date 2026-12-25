@@ -4,6 +4,7 @@ import type { Offer } from '../sim/sim';
 import { money, num } from '../sim/types';
 import { Bar } from './Bar';
 import { useGame } from './ctx';
+import { TrashIcon } from './icons';
 import { MAX_SAVES, type SavedRun } from './saves';
 
 function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean }) {
@@ -215,9 +216,8 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
       {popup === 'saves' && <>
         <div className="dismiss-saves" onClick={back} />
         <section className="slots glass" aria-label="Saved games">
-          {Array.from({ length: MAX_SAVES }, (_, i) => {
-            const r = saves[i];
-            if (!r) return <div key={i} className="save empty"><strong>0{i + 1}</strong> Empty slot</div>;
+          {!saves.length && <div className="dim">No saved games</div>}
+          {saves.map((r, i) => {
             const s = r.sim, name = homeName(r);
             const created = Number(r.key.split('.')[2]);
             return <div key={r.key} className="save">
@@ -226,9 +226,10 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
                 <span className="row-label">{name} {s && <>&middot; {s.date.toLocaleDateString('en-GB', { timeZone: 'UTC' })}
                   <small>{s.unlocked.size} airports &middot; {s.routes.length} routes &middot; {money(s.cash)}</small></>}
                   {!!created && <small>Started {new Date(created).toLocaleString()}</small>}
+                  {r.savedAt && <small>Saved {new Date(r.savedAt).toLocaleString()}</small>}
                 </span>
               </button>
-              <button className="icon" aria-label={'Delete save ' + (i + 1)} onClick={() => { if (confirm('Delete save ' + (i + 1) + ' (' + name + ')?')) onDelete(r.key); }}>&times;</button>
+              <button className="icon" aria-label={'Delete save ' + (i + 1)} onClick={() => { if (confirm('Delete save ' + (i + 1) + ' (' + name + ')?')) onDelete(r.key); }}><TrashIcon /></button>
             </div>;
           })}
         </section>

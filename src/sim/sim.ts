@@ -143,6 +143,16 @@ export class Sim {
     }
     return map;
   }
+  /** Countdown circle of airport i, 0..1: full when it opens ('soon'), starts to cost reputation ('over') or does so at full speed ('drain'). */
+  countdown(i: number, kind: 'soon' | 'over' | 'drain'): number {
+    if (kind === 'soon') {
+      const u = this.upcoming.find(x => x.i === i);
+      return u ? Math.max(0, Math.min(1, 1 - (u.day - this.day) / B.previewDays)) : 1;
+    }
+    const here = R.allQueues(this.state).filter(q => q.at === i), active = here.filter(q => this.queueLevel(q) === kind);
+    // A queue around its limit drops below it with every departure: its notification stays a while, so the circle does too
+    return R.overflowShare(Math.max(0, ...(active.length ? active : here).map(q => q.over)), kind);
+  }
   /** Change of the score when a and b get connected (an announced airport counts as open). */
   previewConnect(a: number, b: number): number {
     const { of, size } = this.state.groups, ga = of.get(a), gb = of.get(b);
