@@ -252,7 +252,7 @@ function RouteHero({ r }: { r: Route }) {
   );
 }
 
-/** The connection as a line with the plane at its live place, nose in the direction of travel. Moves every frame without rendering React. */
+/** The connection as a line with the plane at its live place, nose in the direction of travel, or an airport icon while at a gate. Moves every frame without rendering React. */
 function PlaneTrack({ p }: { p: Plane }) {
   const { sim, planeAt } = useGame();
   const r = sim.routes.find(x => x.id === p.route)!, op = sim.state.planeOps.get(p.id);
@@ -261,7 +261,9 @@ function PlaneTrack({ p }: { p: Plane }) {
     const o = sim.state.planeOps.get(p.id), at = o && planeAt(o, r.dist);
     if (!o || at === undefined || !mark.current) return;
     mark.current.style.left = `${at * 100}%`;
-    mark.current.style.transform = `translate(-50%, -50%) rotate(${o.dir ? -90 : 90}deg)`;
+    const ground = at === 0 || at === 1; // as in RouteHero
+    mark.current.toggleAttribute('data-ground', ground);
+    mark.current.style.transform = `translate(-50%, -50%) rotate(${ground ? 0 : o.dir ? -90 : 90}deg)`;
   });
   const a = sim.airports[r.a].iata, b = sim.airports[r.b].iata, [from, to] = op?.dir ? [b, a] : [a, b];
   const status = !op ? 'Not operating yet' : op.mode === 'fly' ? `Flying from ${from} to ${to}` : op.mode === 'hold' ? `Holding before ${to} until a gate is free`
@@ -269,7 +271,7 @@ function PlaneTrack({ p }: { p: Plane }) {
   return (
     <div className="track" title={status}>
       <small>{a}</small>
-      <span className="line">{op && <i ref={mark} className={op.mode === 'hold' ? 'hold' : ''}><PlaneIcon /></i>}</span>
+      <span className="line">{op && <i ref={mark} className={op.mode === 'hold' ? 'hold' : ''}><PlaneIcon /><AirportIcon /></i>}</span>
       <small>{b}</small>
     </div>
   );

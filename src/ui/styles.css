@@ -202,6 +202,7 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .track .line { position: relative; flex: 1; height: 16px; background: linear-gradient(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.2)) center / 100% 2px no-repeat; }
 .track i { position: absolute; top: 50%; left: 0; display: flex; font-size: 16px; }
 .track .ico { margin: 0; }
+.track i[data-ground] .ico:first-child, .track i:not([data-ground]) .ico:last-child { display: none; }
 .track .hold .ico { color: var(--warn); }
 .plane .row-main { height: 26px; }
 .chip:disabled { opacity: 0.45; cursor: default; }
