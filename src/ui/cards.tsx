@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
 import { Sim } from '../sim/sim';
 import type { Plane } from '../sim/state';
 import { money, num } from '../sim/types';
-import { airportBars, airportGatesBar, airportPaxBar, Bar, FLOOR, levelTone, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
+import { airportBars, airportGatesBar, airportPaxBar, Bar, FLOOR, levelTone, Num, planeBars, routeBars, scale, SpecBar, type Spec } from './Bar';
 import type { Selection } from '../globe/Globe';
 import { airportModel } from '../globe/world/models';
 import { AirportPreview } from './AirportPreview';
 import { useGame } from './ctx';
 import { airportsDelta } from './dialogs';
 import { AirportIcon, PlaneIcon, RouteIcon } from './icons';
-import { cur } from './metrics';
+import { range } from './metrics';
 
 /** Right column: the selected item (with its actions) on top; below a connection its two airports (stats only; clicking one selects it). */
 export function DetailPanel() {
@@ -18,12 +18,12 @@ export function DetailPanel() {
   if (!sel) return null;
   let main: ReactNode, related: ReactNode[] = [];
   if (sel.kind === 'airport') {
-    main = <AirportItem i={sel.i} main />;
+    main = <AirportItem key={sel.i} i={sel.i} main />;
   } else if (sel.kind === 'route') {
     const r = sim.routes.find(x => x.id === sel.id);
     if (!r) return null;
     main = <RouteItem id={r.id} />;
-    related = [<AirportItem key="a" i={r.a} />, <AirportItem key="b" i={r.b} />];
+    related = [<AirportItem key={r.a} i={r.a} />, <AirportItem key={r.b} i={r.b} />];
   } else main = <CountryItem cc={sel.cc} />;
   return (
     <div className="panel right glass detail">
@@ -68,7 +68,8 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
   const stranded = sim.stranded(i), soft = sim.queueSoft(i);
   const dests = main && unlocked ? [...sim.unlocked].filter(o => o !== i)
     .map(o => ({ o, demand: sim.appearing(i, o) })).sort((x, y) => y.demand - x.demand).slice(0, 3) : [];
-  const dScale = scale([...out.map(o => cur(`c${o.route}.${i}.demand`, o.demand)), ...dests.map(x => x.demand)], FLOOR.destDemand);
+  const dScale = scale(dests.map(x => x.demand), FLOOR.destDemand);
+  const queueMax = (o: { route: number; queue: number }) => range(`c${o.route}.${i}.queue`)?.max ?? o.queue; // the peak mark on the bar
   const row = (o: number, bars: ReactNode, to: Selection = { kind: 'airport', i: o }) => (
     <div key={o} className="drow" onClick={() => select(to)}>
       <span className="row-label">{sim.airports[o].iata} <span className="dim">{sim.airports[o].shortName}</span></span>{bars}
@@ -80,9 +81,9 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
       {level && <p className={'alarm ' + level}>{level === 'drain' ? 'Overflowing for too long: this costs reputation' : 'A queue is over its limit. This costs reputation if it lasts'}
         {main && '. Add planes to the full connection, or open one that lets people skip it'}.</p>}
       {stranded.n > 0 && (main ? <>
-        <h4>Waiting for a connection <span className="dim">{num(stranded.n)} people, room for {num(soft)}</span></h4>
-        <div className="demand">{stranded.to.slice(0, 8).map(x => row(x.dest, <b className={levelTone(stranded.level)}>{num(x.n)}</b>))}</div>
-      </> : <small className="dim">{num(stranded.n)} people wait here for a connection that does not exist yet</small>)}
+        <h4>Waiting for a connection <span className="dim"><Num v={stranded.n} /> people, room for {num(soft)}</span></h4>
+        <div className="demand">{stranded.to.slice(0, 8).map(x => row(x.dest, <b className={levelTone(stranded.level)}><Num v={x.n} /></b>))}</div>
+      </> : <small className="dim"><Num v={stranded.n} /> people wait here for a connection that does not exist yet</small>)}
       {main && (unlocked ? (
         <div className="actions">
           <button className="btn primary" onClick={() => setDialog({ kind: 'connection', from: i })}>＋ New connection</button>
@@ -96,19 +97,18 @@ function AirportItem({ i, main }: { i: number; main?: boolean }) {
       ) : null)}
       {main && unlocked && (
         <>
-          <h4>Connections <span className="dim">people joining / day, queue with room for {num(soft)}</span></h4>
+          <h4>Connections <span className="dim">queue with room for {num(soft)}</span></h4>
           <div className="demand">
-            {out.length ? [...out].sort((x, y) => y.demand - x.demand).map(o => {
-              const d = cur(`c${o.route}.${i}.demand`, o.demand), q = o.queue, planes = sim.landed(o.route, i), holding = sim.gates(i, o.route).holding; // the live queue, so it moves together with the people on the plane
+            {out.length ? [...out].sort((x, y) => queueMax(y) - queueMax(x)).map(o => {
+              const q = o.queue, planes = sim.landed(o.route, i), holding = sim.gates(i, o.route).holding; // the live queue, so it moves together with the people on the plane
               return row(o.to, <>
-                <Bar v={d} of={dScale} fmt={v => `${num(v)}/d`} k={`c${o.route}.${i}.demand`} title="People a day joining this queue (transfers included, average of the last 5 days), relative to the other connections" />
-                <Bar v={q} of={soft} fmt={num} k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} />
-                <span className={'gate' + (planes.length || holding ? '' : ' none')}>
+                {holding > 0 && <b className="warn" title="Flying rounds in front of the airport until a gate is free and no other plane of this connection is there">{holding} holding</b>}
+                <span className="gate queue"><Bar v={q} of={soft} fmt={num} label="Queue" k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} /></span>
+                <span className={'gate' + (planes.length ? '' : ' none')}>
                   <PlaneIcon />
-                  {planes.slice(0, 2).map(p => <Bar key={p.id} v={p.load} of={p.seats} fmt={v => `${v}/${p.seats}`} label={p.mode === 'deboard' ? 'Deboarding' : 'Boarding'} title="People on board now / seats" />)}
+                  {planes.slice(0, 2).map(p => <Bar key={p.id} v={p.load} of={p.seats} fmt={v => `${num(v)}/${p.seats}`} label={p.mode === 'deboard' ? 'Deboarding' : 'Boarding'} title="People on board now / seats" />)}
                   {planes.length > 2 && <span className="dim">+{planes.length - 2}</span>}
-                  {holding > 0 && <b className="warn" title="Flying rounds in front of the airport until a gate is free and no other plane of this connection is there">{holding} holding</b>}
-                  {!planes.length && !holding && 'No plane here'}
+                  {!planes.length && 'No plane here'}
                 </span>
               </>, { kind: 'route', id: o.route });
             }) : <span className="dim">None yet.</span>}
@@ -175,6 +175,36 @@ function BuyRow({ id }: { id: number }) {
   );
 }
 
+/** The connection as a line with the plane at its live place, nose in the direction of travel. Moves every frame without rendering React. */
+function PlaneTrack({ p }: { p: Plane }) {
+  const { sim, planeAt } = useGame();
+  const r = sim.routes.find(x => x.id === p.route)!, op = sim.state.planeOps.get(p.id);
+  const mark = useRef<HTMLElement>(null), locate = useRef(planeAt);
+  useEffect(() => { locate.current = planeAt; });
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const o = sim.state.planeOps.get(p.id), at = o && locate.current(o, r.dist);
+      if (!o || at === undefined || !mark.current) return;
+      mark.current.style.left = `${at * 100}%`;
+      mark.current.style.transform = `translate(-50%, -50%) rotate(${o.dir ? -90 : 90}deg)`;
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [sim, p.id, r]);
+  const a = sim.airports[r.a].iata, b = sim.airports[r.b].iata, [from, to] = op?.dir ? [b, a] : [a, b];
+  const status = !op ? 'Not operating yet' : op.mode === 'fly' ? `Flying from ${from} to ${to}` : op.mode === 'hold' ? `Holding before ${to} until a gate is free`
+    : `${op.mode === 'board' ? 'Boarding' : 'Deboarding'} at ${from}`;
+  return (
+    <div className="track" title={status}>
+      <small>{a}</small>
+      <span className="line">{op && <i ref={mark} className={op.mode === 'hold' ? 'hold' : ''}><PlaneIcon /></i>}</span>
+      <small>{b}</small>
+    </div>
+  );
+}
+
 /** One plane of the selected connection. */
 function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) {
   const { sim, act, select } = useGame();
@@ -184,12 +214,13 @@ function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) 
     <div className="plane">
       <div className="row-main">
         <span className="row-label"><PlaneIcon />{Sim.type(p.type).name} <span className="dim">#{p.id}</span></span>
-        {next && <button className="btn small" disabled={sim.cash < next.price}
-          title={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. Price of the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
-          onClick={() => act(() => sim.replacePlane(p.id))}>Upgrade · {money(next.price)}</button>}
-        <button className="btn small danger" title={last ? `Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : '50% of its price'}
-          onClick={() => { act(() => sim.sellPlane(p.id)); if (last) select(null, false); }}>Sell · +{money(sim.sellValue(p))}</button>
+        {next && <button className="btn small sym" aria-label="Upgrade" disabled={sim.cash < next.price}
+          title={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. The price is the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
+          onClick={() => act(() => sim.replacePlane(p.id))}>↑</button>}
+        <button className="btn small danger sym" aria-label="Sell" title={`Sell for +${money(sim.sellValue(p))} (${B.sellFactor * 100}% of its price)${last ? `. Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : ''}`}
+          onClick={() => { act(() => sim.sellPlane(p.id)); if (last) select(null, false); }}>$</button>
       </div>
+      <PlaneTrack p={p} />
       <div className="card-bars">{planeBars(sim, p).map(b => <SpecBar key={b.id} s={b} />)}</div>
       {upgrades.length > 0 && (
         <div className="chips">{upgrades.map(u => p.upgrades.includes(u.upgrade!)

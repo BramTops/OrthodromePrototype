@@ -350,10 +350,10 @@ export class Sim {
     this.state.planes = this.planes.filter(x => x.id !== planeId);
     this.state.cash += this.sellValue(p); this.changed('fleet'); return null;
   }
-  /** The newest unlocked type above the plane's own that can fly its connection. `price` = new plane minus the sale of this one. */
+  /** The next unlocked type above the plane's own (one level at a time) that can fly its connection. `price` = new plane minus the sale of this one. */
   replacement(p: Plane): Offer | null {
     const r = this.routes.find(x => x.id === p.route)!, types = this.unlockedTypes();
-    const o = types.slice(types.findIndex(t => t.id === p.type) + 1).map(t => this.offer(t, r.dist, this.runway(r.a, r.b))).filter(x => typeof x !== 'string').at(-1);
+    const o = types.slice(types.findIndex(t => t.id === p.type) + 1).map(t => this.offer(t, r.dist, this.runway(r.a, r.b))).filter(x => typeof x !== 'string')[0];
     return o ? { ...o, price: o.price - this.sellValue(p) } : null;
   }
   /** Swaps the plane for its replacement on the spot. The id stays, so position, direction and passengers do too. */

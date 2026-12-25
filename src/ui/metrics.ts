@@ -42,15 +42,12 @@ export function sample(sim: Sim, now: number) {
     for (const o of sim.outgoing(i)) {
       q += o.queue; max += soft; demand += o.demand; pax += sim.routeResult(o.route).pax;
       push(`c${o.route}.${i}.queue`, now, o.queue);
-      push(`c${o.route}.${i}.demand`, now, o.demand);
     }
     push(`u${i}.queue`, now, alone);
     push(`a${i}.queue`, now, q);
     push(`a${i}.max`, now, max);
     push(`a${i}.demand`, now, demand);
     push(`a${i}.pax`, now, pax);
-    const g = sim.gates(i);
-    push(`a${i}.gates`, now, g.used);
   }
   for (const p of sim.planes) {
     const m = sim.planeResult(p.id);

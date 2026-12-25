@@ -1,21 +1,59 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Sim } from '../sim/sim';
 import type { Plane } from '../sim/state';
 import { money, num } from '../sim/types';
 import { cur, range, trend } from './metrics';
 
-/** Progress bar (1% steps) with the live value it is calculated from. With `k` (its metric) also the lowest and highest
+// Longer than the time between two updates (0.5 s at 1x), so a glide is still going when the next one starts: no stops in between
+const GLIDE_MS = 600;
+
+/** Glides from the values on screen to `to` and draws every frame. Writes to the DOM directly, so React does not render per frame. */
+function useGlide(to: number[], draw: (v: number[]) => void) {
+  const shown = useRef(to), latest = useRef(draw);
+  useLayoutEffect(() => { latest.current = draw; draw(shown.current); });
+  useLayoutEffect(() => {
+    const from = shown.current, start = performance.now();
+    if (to.every((x, i) => x === from[i])) return;
+    let raf = 0;
+    const step = () => {
+      const t = Math.min(1, (performance.now() - start) / GLIDE_MS);
+      shown.current = to.map((x, i) => (t < 1 ? from[i] + (x - from[i]) * t : x));
+      latest.current(shown.current);
+      if (t < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, to);
+}
+
+const setText = (el: HTMLElement, s: string) => { if (el.textContent !== s) el.textContent = s; };
+
+/** A live number that runs through the values in between. */
+export function Num({ v, fmt = num }: { v: number; fmt?(v: number): string }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useGlide([v], ([x]) => setText(el.current!, fmt(x)));
+  return <span ref={el} />;
+}
+
+/** Progress bar with the live value it is calculated from. With `k` (its metric) also the lowest and highest
  *  value of the last minutes as a band with two marks, and the 60-second trend. Negative values show an empty bar. */
 export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of: number; fmt(v: number): string; k?: string; label?: string; title?: string; tone?: string }) {
-  const pos = (x: number) => of > 0 ? Math.max(0, Math.min(100, Math.round((x / of) * 100))) : 0;
+  const pos = (x: number) => of > 0 ? Math.max(0, Math.min(100, (x / of) * 100)) : 0;
   const pct = pos(v), t = k ? trend(k, of) : null, r = k ? range(k) : null;
+  const fill = useRef<HTMLElement>(null), band = useRef<HTMLElement>(null), val = useRef<HTMLElement>(null);
+  useGlide([v, pct, r ? pos(r.min) : pct, r ? pos(r.max) : pct], ([x, p, lo, hi]) => {
+    fill.current!.style.transform = `translateX(${p - 100}%)`;
+    if (band.current) { band.current.style.left = `${lo}%`; band.current.style.right = `${100 - hi}%`; }
+    setText(val.current!, fmt(x));
+  });
   return (
-    <span className="rate" title={(title ?? `${pct}%`) + (r ? `\nLast ${r.minutes} minutes: ${fmt(r.min)} to ${fmt(r.max)}` : '')}>
+    <span className="rate" title={(title ?? `${Math.round(pct)}%`) + (r ? `\nLast ${r.minutes} minutes: ${fmt(r.min)} to ${fmt(r.max)}` : '')}>
       {label && <small>{label}</small>}
       <span className={'pbar ' + tone}>
-        <i style={{ width: `${pct}%` }} />
-        {r && <s style={{ left: `${pos(r.min)}%`, right: `${100 - pos(r.max)}%` }} />}
+        <i ref={fill} />
+        {r && <s ref={band} />}
       </span>
-      <b className={'val' + (v < 0 ? ' bad' : '')}>{fmt(v)}</b>
+      <b ref={val} className={'val' + (v < 0 ? ' bad' : '')} />
       {t !== null && <span className={'trend ' + (t > 0 ? 'good' : t < 0 ? 'bad' : 'dim')} title={t > 0 ? 'Growing (last 60 s)' : t < 0 ? 'Shrinking (last 60 s)' : 'Steady (last 60 s)'}>{t > 0 ? '▲' : t < 0 ? '▼' : '–'}</span>}
     </span>
   );
@@ -28,7 +66,7 @@ export const FLOOR = { routePax: 200, routeProfit: 5_000, planeProfit: 3_000, ai
 /** The largest value in a set, but at least `floor`: the 100% mark of a relative bar. */
 export const scale = (values: number[], floor: number) => Math.max(floor, ...values);
 
-export interface Spec { id: string; label: string; v: number; of: number; fmt(v: number): string; k: string; tone?: string; title?: string }
+export interface Spec { id: string; label: string; v: number; of: number; fmt(v: number): string; k: string; tone?: string; title?: string; pills?: boolean }
 
 /** Title-card bars per entity kind. The lists show one of them, picked with a toggle. */
 export const BARS = {
@@ -57,7 +95,7 @@ export function airportBars(sim: Sim, i: number, level?: 'over' | 'drain'): Spec
 /** Gates taken. Planes can be holding while some are free: one gate per connection. */
 export function airportGatesBar(sim: Sim, i: number): Spec {
   const { total, used, holding } = sim.gates(i);
-  return { id: 'gates', label: 'Gates', v: used, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, tone: holding ? 'warn' : '',
+  return { id: 'gates', label: 'Gates', v: used, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, tone: holding ? 'warn' : '', pills: true,
     title: `${used} of ${total} gates taken (a plane about to land counts)${holding ? `, ${holding} plane${holding > 1 ? 's' : ''} holding until a gate is free (each connection uses at most one)` : ''}` };
 }
 
@@ -97,5 +135,16 @@ export function planeBars(sim: Sim, p: Plane): Spec[] {
   ];
 }
 
-export const SpecBar = ({ s, label = true }: { s: Spec; label?: boolean }) =>
-  <Bar v={s.v} of={s.of} fmt={s.fmt} k={s.k} label={label ? s.label : undefined} title={s.title} tone={s.tone} />;
+/** One pill per unit instead of a bar, coloured when taken. The empty trend keeps the value in line with the bars around it. */
+const Pills = ({ s, label }: { s: Spec; label: boolean }) => (
+  <span className="rate" title={s.title}>
+    {label && <small>{s.label}</small>}
+    <span className={'pills ' + (s.tone ?? '')}>{Array.from({ length: s.of }, (_, i) => <i key={i} className={i < s.v ? 'on' : ''} />)}</span>
+    <b className="val">{s.fmt(s.v)}</b>
+    <span className="trend" />
+  </span>
+);
+
+/** Keyed by metric: another entity or metric in the same place starts at its own value instead of gliding there. */
+export const SpecBar = ({ s, label = true }: { s: Spec; label?: boolean }) => s.pills ? <Pills key={s.k} s={s} label={label} /> :
+  <Bar key={s.k} v={s.v} of={s.of} fmt={s.fmt} k={s.k} label={label ? s.label : undefined} title={s.title} tone={s.tone} />;

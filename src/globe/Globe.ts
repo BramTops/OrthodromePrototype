@@ -1008,6 +1008,13 @@ export class Globe {
     return { hold, along: Math.min(1, Math.max(0, 1 - left / (hold ? HOLD_DAYS : op.dur))) };
   }
 
+  /** Where a plane is now on its connection, 0 (airport a) to 1 (airport b), as drawn on the globe. A holding plane is at its holding point. */
+  planeAt(op: PlaneOp, km: number): number {
+    const at = this.whereIs(this.sim!, op, km, Math.max(0, this.clock - this.sim!.day));
+    const along = at ? (at.hold ? 1 - holdShare(km) : at.along) : op.mode === 'deboard' || op.mode === 'board' ? 0 : 1;
+    return op.dir ? 1 - along : along;
+  }
+
   private intro = false;
   private introBlend = 0;
   private previousFrame = performance.now();

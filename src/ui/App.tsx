@@ -188,7 +188,9 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
         if (needsAttention(sim, seenEvents.current)) setSpeed(s => Math.min(s, 1)); // stays paused when paused
       }
       g.setClock(sim.day + acc * STEP_HOURS / 24);
-      if (sim.started && speedRef.current !== null && now - lastSample >= SAMPLE_MS) { lastSample = now; sample(sim, now); }
+      const refresh = sim.version !== seen && now - lastUi >= UI_REFRESH_MS;
+      // Also right before a refresh: the bars show sampled values, which would otherwise be a step behind now and then
+      if (sim.started && speedRef.current !== null && (refresh || now - lastSample >= SAMPLE_MS)) { lastSample = now; sample(sim, now); }
       if (g.profile) {
         simMs += performance.now() - start;
         frames++;
@@ -205,7 +207,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
           reset(now);
         }
       }
-      if (sim.version !== seen && now - lastUi >= UI_REFRESH_MS) { seen = sim.version; lastUi = now; setVersion(sim.version); }
+      if (refresh) { seen = sim.version; lastUi = now; setVersion(sim.version); }
     };
     raf = requestAnimationFrame(loop);
     return () => { window.removeEventListener('keydown', toggle); cancelAnimationFrame(raf); viewpoint.current = g.viewpoint; g.dispose(); globe.current = null; };
@@ -264,7 +266,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     select({ kind: 'route', id });
   });
 
-  const ctx: Ctx = { sim, sel, select, act, dialog, setDialog };
+  const ctx: Ctx = { sim, sel, select, act, planeAt: (op, km) => globe.current?.planeAt(op, km), dialog, setDialog };
   return (
     <SimCtx.Provider value={ctx}>
       <div className="globe" inert={intro || !!preview} ref={globeEl} />

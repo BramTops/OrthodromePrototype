@@ -4,7 +4,7 @@ import { money, num } from '../sim/types';
 import { B } from '../sim/balance';
 import type { Sim } from '../sim/sim';
 import type { Route } from '../sim/state';
-import { airportBars, Bar, BARS, destinationBars, routeBars, SpecBar, type QueueRow, type Spec } from './Bar';
+import { airportBars, Bar, BARS, destinationBars, Num, routeBars, SpecBar, type QueueRow, type Spec } from './Bar';
 import { useGame } from './ctx';
 import { Graph, SERIES } from './Graph';
 import { range } from './metrics';
@@ -59,12 +59,12 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
           ))}
         </nav>
         <span className="gap" />
-        <Stat graph={graph(0)} label="Travellers" value={`${num(sim.state.delivered.rate)}/d`} title={`Travellers reaching their destination per day (average of the last 5 days) · ${num(sim.state.delivered.total)} so far`} />
+        <Stat graph={graph(0)} label="Travellers" value={<Num v={sim.state.delivered.rate} fmt={v => `${num(v)}/d`} />} title={`Travellers reaching their destination per day (average of the last 5 days) · ${num(sim.state.delivered.total)} so far`} />
         <Stat graph={graph(1)} label="Reputation">
           <Bar v={sim.reputation} of={100} fmt={v => v.toFixed(0)} k="reputation" tone={sim.reputation < 25 ? 'bad' : sim.reputation < 45 ? 'warn' : 'ok'}
             title={`Falls while a queue is over its limit for more than ${B.overflowGraceDays} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></Stat>
-        <Stat graph={graph(2)} label="Profit" value={`${money(profit)}/d`} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
-        <Stat graph={graph(3)} label="Cash" value={money(sim.cash)} tone={sim.cash < 0 ? 'bad' : ''} />
+        <Stat graph={graph(2)} label="Profit" value={<Num v={profit} fmt={v => `${money(v)}/d`} />} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
+        <Stat graph={graph(3)} label="Cash" value={<Num v={sim.cash} fmt={money} />} tone={sim.cash < 0 ? 'bad' : ''} />
         <Stat title={`World seed ${sim.seed}`} label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
         <div className="well speeds" title="Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)">
           {SPEEDS.map(s => (
@@ -124,7 +124,7 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
 }
 
 /** Company figure; with `graph` a button that shows or hides its line in the graph. `children` replace the value. */
-function Stat({ label, value, tone = '', title, graph, children }: { label: string; value?: string; tone?: string; title?: string; graph?: { color: string; on: boolean; toggle(): void }; children?: ReactNode }) {
+function Stat({ label, value, tone = '', title, graph, children }: { label: string; value?: ReactNode; tone?: string; title?: string; graph?: { color: string; on: boolean; toggle(): void }; children?: ReactNode }) {
   const body = <><small>{label}</small>{children ?? <b className={tone}>{value}</b>}</>;
   if (!graph) return <div className="well stat" title={title}>{body}</div>;
   return <button className="well stat" title={title} aria-pressed={graph.on} style={graph.on ? { boxShadow: `inset 0 -3px ${graph.color}` } : undefined} onClick={graph.toggle}>{body}</button>;

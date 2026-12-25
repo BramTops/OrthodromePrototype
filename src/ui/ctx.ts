@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Selection } from '../globe/Globe';
 import type { Sim } from '../sim/sim';
+import type { PlaneOp } from '../sim/state';
 
 export type Dialog =
   | { kind: 'connection'; from: number }
@@ -15,6 +16,8 @@ export interface Ctx {
   select(s: Selection, fly?: boolean): void;
   /** Runs a sim command; a string result is shown as an error toast. */
   act(fn: () => unknown): void;
+  /** Live place of a plane on its connection (0 = airport a, 1 = b); undefined while there is no globe. */
+  planeAt(op: PlaneOp, km: number): number | undefined;
   dialog: Dialog;
   setDialog(d: Dialog): void;
 }
