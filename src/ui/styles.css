@@ -304,8 +304,18 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
   position: fixed; inset: 0; padding: 4vw;
   background: linear-gradient(90deg, #030913fa, #051224cf 28%, transparent 76%);
 }
-.launch { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; }
-.splash h1 { width: fit-content; margin: 0 0 6vh; font: italic 900 min(6.2vw, 13vh)/1 Arial, sans-serif; letter-spacing: -.065em; text-transform: uppercase; color: white; text-shadow: 0 4px 26px #00132b; }
+.launch { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.splash h1 { width: fit-content; margin: 0; font: italic 900 min(6.2vw, 13vh)/1 Arial, sans-serif; letter-spacing: -.065em; text-transform: uppercase; color: white; text-shadow: 0 4px 26px #00132b; }
+.scoreboard { width: min(720px, 100%); flex: 0 1 auto; min-height: 0; margin: 0 0 auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.scoreboard-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.scoreboard-head h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+.scoreboard-head .dim { font-size: 12px; }
+.scoreboard .table-wrap { min-height: 0; }
+.scoreboard th { cursor: default; font-size: 12px; }
+.scoreboard td { font-size: 13px; white-space: nowrap; }
+.scoreboard .clip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.scoreboard tr.mine td { background: rgba(76, 201, 240, 0.08); }
+.scoreboard .empty { padding: 12px 4px; color: var(--dim); font-size: 13px; }
 .splash svg { display: block; width: 100%; color: var(--accent); margin-bottom: -.08em; }
 .splash nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: min(720px, 100%); z-index: 2; }
 .dismiss-saves { position: fixed; inset: 0; z-index: 1; }
@@ -325,6 +335,9 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .start { position: fixed; top: 50%; left: 3vw; transform: translateY(-50%); z-index: 5; width: 360px; max-height: 80vh; display: flex; flex-direction: column; padding: 20px; overflow-y: auto; }
 .return { align-self: flex-start; background: none; border: none; padding: 0 0 12px; cursor: pointer; }
 .start h1 { margin: 0; font-size: 22px; }
+.start .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 8px; }
+.start .field small { color: var(--dim); font-size: 12px; }
+.start .field input { margin-bottom: 0; }
 .start input:not([type]) { min-width: 0; margin-bottom: 8px; }
 .start .list { padding: 4px; border-radius: 7px; background: var(--well); box-shadow: var(--sunk); flex: 1 1 32vh; min-height: 70px; }
 .start .row { display: block; width: 100%; text-align: left; background: transparent; border: none; }
@@ -345,6 +358,9 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
   .splash nav span, .splash nav small { display: none; }
   .splash { background: linear-gradient(transparent, #030913ed 80%); }
   .splash h1 { font-size: 10.5vw; }
+  .scoreboard .extra { display: none; }
+  .scoreboard th, .scoreboard td { padding-inline: 5px; }
+  .scoreboard .clip { max-width: 26vw; }
 }
 
 .toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); z-index: 20; background: rgba(60, 14, 26, 0.95); border: 1px solid rgba(239, 71, 111, 0.5); padding: 8px 14px; border-radius: 8px; box-shadow: var(--raised); }

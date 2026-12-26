@@ -6,6 +6,7 @@ import { Bar } from './Bar';
 import { useGame } from './ctx';
 import { TrashIcon } from './icons';
 import { MAX_SAVES, type SavedRun } from './saves';
+import { cleanName, fetchScores, getPlayerName, MAX_NAME_LEN, publicId, setPlayerName, type ScoreEntry } from './scores';
 import { play } from './sound';
 
 function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean }) {
@@ -158,6 +159,53 @@ function homeName({ sim }: SavedRun) {
   return sim.countries.get(home)?.name ?? home;
 }
 
+function Scoreboard({ scores, myIds }: { scores: ScoreEntry[] | null | undefined; myIds: Set<string> }) {
+  const { sim } = useGame();
+  if (scores === null) return null; // hidden when API is unavailable (e.g. offline / local Vite dev)
+  return (
+    <section className="scoreboard glass" aria-label="Scoreboard">
+      <div className="scoreboard-head">
+        <h2>Top 10</h2>
+        <span className="dim">Ranked by peak passengers / day</span>
+      </div>
+      {scores === undefined ? <div className="empty">Loading scoreboard…</div>
+        : !scores.length ? <div className="empty">No scores yet. Start playing to claim #1.</div>
+        : <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th className="num">#</th>
+                <th>Name</th>
+                <th className="num">Pax/d</th>
+                <th className="num">Cash</th>
+                <th className="num">Days</th>
+                <th className="extra">Start</th>
+                <th className="num extra">Recorded</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scores.map((s, i) => {
+                const when = new Date(s.updatedAt);
+                const country = sim.countries.get(s.country)?.name ?? s.country;
+                return (
+                  <tr key={s.id} className={myIds.has(s.id) ? 'mine' : ''}>
+                    <td className="num dim">{i + 1}</td>
+                    <td className="clip" data-tip={s.name}><b>{s.name}</b></td>
+                    <td className="num"><b>{num(s.paxPerDay)}</b></td>
+                    <td className="num">{money(s.cash)}</td>
+                    <td className="num">{num(s.days)}</td>
+                    <td className="clip extra" data-tip={country}>{country}</td>
+                    <td className="num dim extra" data-tip={when.toLocaleString()}>{when.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>}
+    </section>
+  );
+}
+
 export function StartScreen({ saves, preview, setPreview, choosing, choose, onResume, onDelete, onStart, onPreview }: {
   saves: SavedRun[]; preview: SavedRun | null; setPreview(r: SavedRun | null): void;
   choosing: boolean; choose(v: boolean): void; onResume(r: SavedRun): void; onDelete(key: string): void;
@@ -166,6 +214,10 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
   const { sim, sel } = useGame();
   const [popup, setPopup] = useState<'saves' | 'help' | null>(null);
   const [q, setQ] = useState('');
+  const [playerName, setName] = useState(getPlayerName);
+  const [scores, setScores] = useState<ScoreEntry[] | null | undefined>(undefined);
+  const name = cleanName(playerName);
+  const [myIds, setMyIds] = useState<Set<string>>(new Set());
   const cc = sel?.kind === 'country' ? sel.cc : null;
   const countries = useMemo(() => choosing ? sim.startCountries().map(cc => ({ cc, name: sim.countries.get(cc)?.name ?? cc }))
     .sort((a, b) => a.name.localeCompare(b.name)) : [], [sim, choosing]);
@@ -175,6 +227,10 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
     else if (choosing) { choose(false); setQ(''); }
     else setPopup(null);
   };
+  useEffect(() => { fetchScores().then(setScores); }, []);
+  useEffect(() => {
+    Promise.all(saves.flatMap(r => r.sim ? [publicId(r.sim.runId)] : [])).then(ids => setMyIds(new Set(ids)), () => {}); // only for the highlight
+  }, [saves]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (preview || choosing || popup) play('close'); back(); };
     window.addEventListener('keydown', key);
@@ -188,10 +244,22 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
         <h1>{homeName(preview)}</h1>
         <p>{sim.date.toLocaleDateString('en-GB', { timeZone: 'UTC' })} &middot; {money(sim.cash)}</p>
         <div className="dim">{sim.unlocked.size} airports &middot; {sim.routes.length} routes</div>
-        <button className="btn primary big" onClick={() => onResume(preview)}>Continue &rarr;</button>
+        <label className="field">
+          <small>Your name</small>
+          <input aria-label="Your name" placeholder="Enter your name..." maxLength={MAX_NAME_LEN} value={playerName}
+            autoFocus={!playerName} onChange={e => setName(e.target.value)} />
+        </label>
+        <button className="btn primary big" disabled={!name} onClick={() => { if (!name) return; setName(setPlayerName(name)); onResume(preview); }}>
+          {name ? <>Continue &rarr;</> : 'Enter your name to continue'}
+        </button>
       </> : <>
         <h1>Choose your home country</h1>
         <p className="dim">Select on the globe or search below. Start in 1950 with {B.startAirports} airports, {money(B.startCash)} and the Sparrow 20.</p>
+        <label className="field">
+          <small>Your name</small>
+          <input aria-label="Your name" placeholder="Enter your name..." maxLength={MAX_NAME_LEN} value={playerName}
+            autoFocus={!playerName} onChange={e => setName(e.target.value)} />
+        </label>
         <input aria-label="Search countries" placeholder="Search countries..." value={q} onChange={e => setQ(e.target.value)} />
         <div className="list">
           {countries.filter(c => c.name.toLowerCase().includes(q.trim().toLowerCase())).map(c => (
@@ -199,8 +267,8 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
           ))}
         </div>
         {full && <p>All {MAX_SAVES} slots are full. Delete a save under Resume to start.</p>}
-        <button className="btn primary big" disabled={!cc || full} onClick={() => cc && onStart(cc, sim.startAirports(cc))}>
-          {cc ? 'Start in ' + sim.countries.get(cc)?.name : 'Start airline'}
+        <button className="btn primary big" disabled={!cc || full || !name} onClick={() => { if (!cc || !name) return; setName(setPlayerName(name)); onStart(cc, sim.startAirports(cc)); }}>
+          {!name ? 'Enter your name to start' : cc ? 'Start in ' + sim.countries.get(cc)?.name : 'Start airline'}
         </button>
       </>}
     </section>
@@ -212,6 +280,7 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
         <path d="M8 55 Q210 -22 437 30" fill="none" stroke="currentColor" strokeWidth="2"/>
         <path transform="translate(439 30) rotate(13)" d="M0 -3 19 -3 4 -24 11 -24 36 -4 53 -4 Q67 0 53 4 L36 4 11 24 4 24 19 3 0 3 -8 10 -12 10 -8 0 -12 -10 -8 -10Z" fill="currentColor"/>
       </svg>Orthodrome</h1>
+      <Scoreboard scores={scores} myIds={myIds} />
       <nav>
         <button onClick={() => { setPopup(null); choose(true); }}>New game <span>&rarr;</span></button>
         <button aria-expanded={popup === 'saves'} onClick={() => setPopup(popup === 'saves' ? null : 'saves')}>Resume <small>{saves.length}/{MAX_SAVES} &#9652;</small></button>

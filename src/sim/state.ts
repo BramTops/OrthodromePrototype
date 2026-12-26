@@ -44,6 +44,7 @@ export interface World {
 }
 
 export interface SimState {
+  runId: string; // stable UUID for this run (scoreboard key; never changes once created)
   seed: number; // the run's seed (all randomness derives from it)
   rng: number; // PRNG state, advanced by rules.random
   // Player-owned: changed only by commands (Sim methods), between ticks
@@ -92,9 +93,19 @@ export interface SimState {
   history: { recent: Figures[]; daily: Figures[] }; // [history] oldest first
 }
 
+function newRunId(): string {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const b = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(b);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 export function createState(startCash: number, repStart: number, seed: number): SimState {
   return {
-    seed, rng: seed,
+    runId: newRunId(), seed, rng: seed,
     started: false, day: 0, cash: startCash, era: 1,
     researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(), gates: new Map(), runways: new Map(),
     routes: [], closedAt: new Set(), planes: [], nextId: 1,

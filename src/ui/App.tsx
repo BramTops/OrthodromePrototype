@@ -13,6 +13,7 @@ import { sample, SAMPLE_MS } from './metrics';
 import { Notifications, unsettledAirports } from './Notifications';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
+import { submitScore } from './scores';
 import { play, type SoundName } from './sound';
 
 /** Pacing: at 1x one game hour passes per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). The sim advances in
@@ -234,8 +235,10 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   // Camera follows the selection (nothing selected = all unlocked airports). Runs after commit so the open detail panel is measurable.
   useEffect(() => { globe.current?.frameSelection(sel, intro); }, [sel, sim, active.started, intro, ready, view]);
 
+  const isDemo = new URLSearchParams(location.search).has('demo');
+
   useEffect(() => {
-    if (new URLSearchParams(location.search).has('demo')) return; // starts by itself, would fill up the saves
+    if (isDemo) return; // starts by itself, would fill up the saves
     const save = () => {
       if (!active.started) return;
       personalBest(sim); // records it
@@ -243,12 +246,19 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
         if (sim.over) localStorage.removeItem(saveKey);
         else localStorage.setItem(saveKey, serialize(sim));
       } catch { fail('The game could not be saved in this browser'); }
+      submitScore(sim);
     };
     const hide = () => { if (document.hidden) save(); };
     const timer = setInterval(save, AUTOSAVE_MS);
     document.addEventListener('visibilitychange', hide);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', hide); };
-  }, [active, sim, saveKey]);
+  }, [active, sim, saveKey, isDemo]);
+
+  useEffect(() => {
+    if (!active.over || isDemo) return;
+    try { localStorage.removeItem(saveKey); } catch {}
+    submitScore(active);
+  }, [active, active.over, saveKey, isDemo]);
 
   useEffect(() => {
     if (!toast) return;
@@ -300,8 +310,24 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
         </div>
       ) : (
         <StartScreen saves={saves} preview={preview} setPreview={setPreview} choosing={choosing}
-          choose={v => { setSel(null); setChoosing(v); }} onResume={r => { setPreview(null); onResume(r); }} onDelete={onDelete} onPreview={cc => select({ kind: 'country', cc })}
-          onStart={(cc, ids) => { act(() => sim.startGame(cc, ids), 'start'); setSel(null); }} />
+          choose={v => { setSel(null); setChoosing(v); }}
+          onResume={r => {
+            setPreview(null);
+            if (r.sim && !isDemo) {
+              try { localStorage.setItem(r.key, serialize(r.sim)); } catch {}
+              submitScore(r.sim);
+            }
+            onResume(r);
+          }}
+          onDelete={onDelete} onPreview={cc => select({ kind: 'country', cc })}
+          onStart={(cc, ids) => {
+            act(() => sim.startGame(cc, ids), 'start');
+            if (sim.started && !isDemo) {
+              try { localStorage.setItem(saveKey, serialize(sim)); } catch {}
+              submitScore(sim);
+            }
+            setSel(null);
+          }} />
       )}
       {active.over && <GameOver sim={sim} />}
       {toast && <div className="toast">{toast}</div>}

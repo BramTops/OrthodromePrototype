@@ -63,6 +63,7 @@ export class Sim {
   get planes() { return this.state.planes; }
   get routeStats() { return this.state.routeStats; }
   get daily() { return this.state.daily; }
+  get runId() { return this.state.runId; }
   get seed() { return this.state.seed; }
   /** Announced airports with their fixed opening day. */
   get upcoming() { return this.state.upcoming; }
