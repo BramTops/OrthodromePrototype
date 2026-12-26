@@ -31,6 +31,8 @@ const readAa = (): AaMode => {
   if (v === 'off' || v === 'msaa' || v === 'smaa') return v;
   return localStorage.getItem('orthodrome.smaa') === '1' ? 'smaa' : 'msaa';
 };
+// Hidden tabs get no animation frames and throttled timers, except in a worker. Shorter than the 0.25 s cap on a clock step.
+const HIDDEN_CLOCK = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 200)'], { type: 'text/javascript' }));
 const AUTOSAVE_MS = 30_000; // also saved whenever the tab is hidden, reloaded or closed
 
 const viewed = new Set<string>();
@@ -197,8 +199,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     window.addEventListener('keydown', toggle);
     // Game clock: whole game hours are simulated, the leftover fraction only animates planes
     let last = performance.now(), acc = 0, seen = -1, checked = -1, raf = 0, lastUi = 0, lastSample = 0;
-    const loop = (now: number) => {
-      raf = requestAnimationFrame(loop);
+    const step = (now: number) => {
       const start = g.profile ? performance.now() : 0;
       const gap = now - last;
       const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
@@ -235,8 +236,12 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
       }
       if (refresh) { seen = sim.version; lastUi = now; setVersion(sim.version); }
     };
+    const loop = (now: number) => { raf = requestAnimationFrame(loop); step(now); };
     raf = requestAnimationFrame(loop);
-    return () => { window.removeEventListener('keydown', toggle); cancelAnimationFrame(raf); viewpoint.current = g.viewpoint; g.dispose(); globe.current = null; };
+    const hiddenClock = new Worker(HIDDEN_CLOCK);
+    // Not while paused: a paused game in a hidden tab is not being played
+    hiddenClock.onmessage = () => { if (document.hidden && speedRef.current && !sim.mustExpand) step(performance.now()); };
+    return () => { hiddenClock.terminate(); window.removeEventListener('keydown', toggle); cancelAnimationFrame(raf); viewpoint.current = g.viewpoint; g.dispose(); globe.current = null; };
     // `assets` arrives together with `ready` and must not rebuild the satellite globe
   }, [sim, select, pick, view, ready, msaa]);
 
@@ -267,7 +272,8 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     const hide = () => { if (document.hidden) save(); };
     const timer = setInterval(save, AUTOSAVE_MS);
     document.addEventListener('visibilitychange', hide);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', hide); };
+    window.addEventListener('pagehide', save); // closing a tab that is already hidden
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', save); };
   }, [active, sim, saveKey, isDemo]);
 
   useEffect(() => {

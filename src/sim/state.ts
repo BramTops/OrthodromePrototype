@@ -45,7 +45,7 @@ export interface World {
 
 export interface SimState {
   runId: string; // stable UUID for this run (scoreboard key; never changes once created)
-  playtime: number; // real seconds this run was open and visible, paused or not (added up by the UI clock)
+  playtime: number; // real seconds this run was running, or paused in a visible tab (added up by the UI clock)
   seed: number; // the run's seed (all randomness derives from it)
   rng: number; // PRNG state, advanced by rules.random
   // Player-owned: changed only by commands (Sim methods), between ticks

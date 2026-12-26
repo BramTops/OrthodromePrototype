@@ -58,7 +58,7 @@ export function submitScore(sim: Sim): void {
     playtime: Math.round(sim.state.playtime),
     country,
   };
-  const sig = `${payload.name}|${payload.paxPerDay}|${payload.cash}|${payload.days}`;
+  const sig = `${payload.name}|${payload.paxPerDay}|${payload.cash}|${payload.days}|${payload.playtime}`;
   if (lastSent.get(sim.runId) === sig) return;
   lastSent.set(sim.runId, sig);
 
