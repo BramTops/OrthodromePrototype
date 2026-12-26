@@ -4,8 +4,8 @@ import type { Sim } from '../sim/sim';
 import { useGame } from './ctx';
 import { AirportIcon, TrashIcon } from './icons';
 
-/** What a notification is about: an announced airport, or an airport with a queue over its limit ('drain' = costs reputation). */
-interface Trigger { kind: 'soon' | 'over' | 'drain'; i: number; day?: number }
+/** What a notification is about: an announced airport, an open one without connections, or an airport with a queue over its limit ('drain' = costs reputation). */
+interface Trigger { kind: 'soon' | 'unconnected' | 'over' | 'drain'; i: number; day?: number }
 interface Item extends Trigger { id: number; leaving?: boolean }
 /** `at` = game day the trigger was last active. */
 interface Known extends Trigger { at: number; dismissed?: boolean }
@@ -28,6 +28,7 @@ export function Notifications() {
     const first = !known.current, seen = (known.current ??= new Map());
     const active: Trigger[] = [
       ...sim.upcoming.map(u => ({ kind: 'soon' as const, i: u.i, day: u.day })),
+      ...sim.unconnected().map(i => ({ kind: 'unconnected' as const, i })),
       ...[...sim.overflowing()].map(([i, kind]) => ({ kind, i })),
     ];
     const activeKeys = new Set(active.map(keyOf)), unsettled = unsettledAirports(sim);
@@ -40,7 +41,7 @@ export function Notifications() {
       const over: Trigger = { kind: 'over', i: t.i };
       if (t.kind === 'drain' && !seen.has(keyOf(over))) seen.set(keyOf(over), { ...over, at: sim.day }); // easing back to a warning is not news
     }
-    for (const [key, k] of seen) if (!activeKeys.has(key) && (k.kind === 'soon' || !unsettled.has(k.i))) seen.delete(key);
+    for (const [key, k] of seen) if (!activeKeys.has(key) && (k.kind === 'soon' || k.kind === 'unconnected' || !unsettled.has(k.i))) seen.delete(key);
 
     const stays = (n: Item) => {
       const k = seen.get(keyOf(n));
@@ -75,6 +76,7 @@ export function Notifications() {
               <button className="open" data-tip={`Select ${a.name}`} onClick={() => select({ kind: 'airport', i: n.i })}>
                 <span className="ring" style={{ '--share': sim.countdown(n.i, n.kind) } as CSSProperties}><AirportIcon /></span><b>{a.iata}</b> {a.shortName}{' '}
                 {n.kind === 'soon' ? <>opens {sim.dateText(n.day!)} <span className="dim">in {Math.max(1, Math.ceil(n.day! - sim.day))} d</span></>
+                  : n.kind === 'unconnected' ? 'has no connections'
                   : n.kind === 'over' ? 'has a queue over its limit' : 'is losing you reputation'}
               </button>
               <button className="icon" data-tip="Dismiss" aria-label={`Dismiss notification for ${a.name}`} onClick={() => dismiss(n)}><TrashIcon /></button>

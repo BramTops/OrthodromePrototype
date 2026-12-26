@@ -364,6 +364,8 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .notification .open { flex: 1; min-width: 0; height: 100%; padding: 0 6px 0 12px; border: 0; background: transparent; text-align: left; line-height: 1.3; cursor: pointer; } /* two lines fit, for narrow screens */
 .notification .icon { flex: none; }
 .notification .icon .ico { margin: 0; color: inherit; font-size: 16px; }
+.notification.unconnected { border-color: var(--accent); }
+.notification.unconnected .ring { color: var(--accent); }
 .notification.over { border-color: var(--warn); }
 .notification.over .ring { color: var(--warn); }
 .notification.drain { border-color: var(--bad); }

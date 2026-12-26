@@ -146,17 +146,25 @@ export class Sim {
     }
     return map;
   }
+  /** Open airports without any connection. Start airports only count after losing one: at the start none has a connection yet. */
+  unconnected(): number[] {
+    const { opened, closedAt } = this.state, linked = new Set(this.routes.flatMap(r => [r.a, r.b]));
+    return [...this.unlocked].filter(i => !linked.has(i) && (opened.get(i)! >= 0 || closedAt.has(i)));
+  }
   /** Construction phase 0..2 of an announced airport; undefined for any other. */
   buildPhase(i: number): number | undefined {
     return this.upcoming.some(u => u.i === i) ? Math.min(2, Math.floor(this.countdown(i, 'soon') * 3)) : undefined;
   }
-  /** Countdown circle of airport i, 0..1: full when it opens ('soon'), starts to cost reputation ('over') or does so at full speed ('drain'). */
-  countdown(i: number, kind: 'soon' | 'over' | 'drain'): number {
+  /** Countdown circle of airport i, 0..1: full when it opens ('soon'), starts to cost reputation ('over') or does so at full speed ('drain').
+   *  'unconnected' is no countdown: how full its busiest queue is. */
+  countdown(i: number, kind: 'soon' | 'unconnected' | 'over' | 'drain'): number {
     if (kind === 'soon') {
       const u = this.upcoming.find(x => x.i === i);
       return u ? Math.max(0, Math.min(1, 1 - (u.day - this.day) / B.previewDays)) : 1;
     }
-    const here = R.allQueues(this.state).filter(q => q.at === i), active = here.filter(q => this.queueLevel(q) === kind);
+    const here = R.allQueues(this.state).filter(q => q.at === i);
+    if (kind === 'unconnected') return Math.min(1, Math.max(0, ...here.map(q => q.pax.length)) / this.queueSoft(i));
+    const active = here.filter(q => this.queueLevel(q) === kind);
     // A queue around its limit drops below it with every departure: its notification stays a while, so the circle does too
     return R.overflowShare(Math.max(0, ...(active.length ? active : here).map(q => q.over)), kind);
   }
@@ -352,7 +360,8 @@ export class Sim {
   sellValue(p: Plane): number { return Sim.type(p.type).price * B.sellFactor; }
   /** Closes the connection and sells its planes. */
   closeRoute(id: number): Result {
-    if (!this.routes.some(x => x.id === id)) return 'Not found';
+    const r = this.routes.find(x => x.id === id); if (!r) return 'Not found';
+    this.state.closedAt.add(r.a).add(r.b);
     for (const p of this.planes) if (p.route === id) this.state.cash += this.sellValue(p);
     this.state.planes = this.planes.filter(p => p.route !== id);
     this.state.routes = this.routes.filter(x => x.id !== id); this.changed('fleet'); return null;

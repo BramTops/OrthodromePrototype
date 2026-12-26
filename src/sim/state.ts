@@ -58,6 +58,7 @@ export interface SimState {
   gates: Map<number, number>; // only airports that got extra ones, see rules.gates
   runways: Map<number, number>; // metres; only airports that extended theirs, see rules.runway
   routes: Route[];
+  closedAt: Set<number>; // airports that ever had a connection closed, see Sim.unconnected
   planes: Plane[];
   nextId: number;
   // System-owned sections (owner in brackets)
@@ -96,7 +97,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     seed, rng: seed,
     started: false, day: 0, cash: startCash, era: 1,
     researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(), gates: new Map(), runways: new Map(),
-    routes: [], planes: [], nextId: 1,
+    routes: [], closedAt: new Set(), planes: [], nextId: 1,
     opened: new Map(), upcoming: [], growth: 0, mustExpand: false,
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,
     routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
