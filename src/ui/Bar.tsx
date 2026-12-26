@@ -66,7 +66,7 @@ export const FLOOR = { routePax: 200, routeProfit: 5_000, planeProfit: 3_000, ai
 /** The largest value in a set, but at least `floor`: the 100% mark of a relative bar. */
 export const scale = (values: number[], floor: number) => Math.max(floor, ...values);
 
-export interface Spec { id: string; label: string; v: number; of: number; fmt(v: number): string; k: string; tone?: string; title?: string; pills?: { soon: boolean; blocking: boolean }[] }
+export interface Spec { id: string; label: string; v: number; of: number; fmt(v: number): string; k: string; tone?: string; title?: string; pills?: { soon: boolean; tone: string }[] }
 
 /** Title-card bars per entity kind. The lists show one of them, picked with a toggle. */
 export const BARS = {
@@ -96,7 +96,7 @@ export function airportBars(sim: Sim, i: number, level?: 'over' | 'drain'): Spec
 export function airportGatesBar(sim: Sim, i: number): Spec {
   const { total, used, taken, holding } = sim.gates(i);
   return { id: 'gates', label: 'Gates', v: used, of: total, fmt: v => `${num(v)}/${total}`, k: `a${i}.gates`, pills: taken,
-    title: `${used} of ${total} gates taken (a plane about to land counts)${holding ? `, ${holding} plane${holding > 1 ? 's' : ''} holding until a gate is free (each connection uses at most one)` : ''}` };
+    title: `${used} of ${total} gates taken (a plane about to land counts)${holding ? `, ${holding} plane${holding > 1 ? 's' : ''} holding until a gate is free (each connection uses at most one). Yellow: a plane of the same connection waits for that gate. Red: no gate left for other connections` : ''}` };
 }
 
 /** Title-card bar of the selected airport. Every route passenger/day boards or gets off here, so the sum over its routes is the airport's traffic. */
@@ -135,11 +135,11 @@ export function planeBars(sim: Sim, p: Plane): Spec[] {
   ];
 }
 
-/** One pill per unit instead of a bar, coloured when taken: softer when `soon`, yellow when `blocking`. The empty trend keeps the value in line with the bars around it. */
+/** One pill per unit instead of a bar, coloured when taken: softer when `soon`, yellow or red by `tone`. The empty trend keeps the value in line with the bars around it. */
 const Pills = ({ s, label }: { s: Spec; label: boolean }) => (
   <span className="rate" data-tip={s.title}>
     {label && <small>{s.label}</small>}
-    <span className="pills">{Array.from({ length: s.of }, (_, i) => { const p = s.pills![i]; return <i key={i} className={p ? 'on' + (p.soon ? ' soon' : '') + (p.blocking ? ' warn' : '') : ''} />; })}</span>
+    <span className="pills">{Array.from({ length: s.of }, (_, i) => { const p = s.pills![i]; return <i key={i} className={p ? 'on' + (p.soon ? ' soon' : '') + (p.tone && ' ' + p.tone) : ''} />; })}</span>
     <b className="val">{s.fmt(s.v)}</b>
     <span className="trend" />
   </span>

@@ -65,6 +65,7 @@ export function Notifications() {
     setItems(list => list.map(x => (x.id === n.id ? { ...x, leaving: true } : x)));
   };
 
+  const over = sim.overflowing();
   return (
     <ul className="notifications" aria-live="polite">
       {items.map(n => {
@@ -72,7 +73,7 @@ export function Notifications() {
         return (
           <li key={n.id} className={n.leaving ? 'leaving' : ''} inert={n.leaving}
             onAnimationEnd={e => { if (n.leaving && e.target === e.currentTarget) setItems(list => list.filter(x => x.id !== n.id)); }}>
-            <div className={'notification ' + n.kind}>
+            <div className={'notification ' + n.kind + ((n.kind === 'over' || n.kind === 'drain') && over.has(n.i) ? ' pulse' : '')}>
               <button className="open" data-tip={`Select ${a.name}`} onClick={() => select({ kind: 'airport', i: n.i })}>
                 <span className="ring" style={{ '--share': sim.countdown(n.i, n.kind) } as CSSProperties}><AirportIcon /></span><b>{a.iata}</b> {a.shortName}{' '}
                 {n.kind === 'soon' ? <>opens {sim.dateText(n.day!)} <span className="dim">in {Math.max(1, Math.ceil(n.day! - sim.day))} d</span></>

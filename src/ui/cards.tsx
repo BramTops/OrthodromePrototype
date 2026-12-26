@@ -133,9 +133,9 @@ function AirportItem({ i, route }: { i: number; route?: number }) {
           <h4>Connections <span className="dim">queue with room for {num(soft)}</span></h4>
           <div className="demand">
             {out.length ? [...out].sort((x, y) => queueMax(y) - queueMax(x)).map(o => {
-              const q = o.queue, planes = sim.landed(o.route, i), { landing, holding } = sim.gates(i, o.route); // the live queue, so it moves together with the people on the plane
+              const q = o.queue, planes = sim.landed(o.route, i), { landing, holding, short } = sim.gates(i, o.route); // the live queue, so it moves together with the people on the plane
               return row(o.to, <>
-                {holding > 0 && <b className="warn" data-tip="Flying rounds in front of the airport until a gate is free and no other plane of this connection is there">{holding} holding</b>}
+                {holding > 0 && <b className={short ? 'bad' : 'warn'} data-tip={`Flying rounds in front of the airport: ${short ? 'no gate left for this connection' : 'waiting for another plane of this connection to leave, or about to land'}`}>{holding} holding</b>}
                 <span className="gate queue"><Bar v={q} of={soft} fmt={num} label="Queue" k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} /></span>
                 <span className={'gate' + (planes.length ? '' : ' none')}>
                   <PlaneIcon />

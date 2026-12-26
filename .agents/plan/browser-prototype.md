@@ -132,6 +132,7 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 - Owner: adding planes to a connection was too easy an answer to demand. Airports have gates; a plane needs a free one shortly before landing (`holdKm`), otherwise it flies full rounds of `holdH`. FIFO: one gate stays reserved for every plane that holds longer.
 - Owner: separate from the queue upgrade, medium starts with 1 gate and large with 2, max 8. `boardingH` doubled to 2.
 - Owner: at most one plane per connection at an airport, even with free gates; the next ones hold. Blocked planes do not reserve a gate from other connections (`hasGate` in `rules.ts`).
+- Owner (2026-12-26): a blocked plane joins the line only when the other plane of its connection has left (`since` in `ops.ts`), to spread bunched planes. No starvation: planes that start holding after that are behind it.
 - Gate count picks the airport model (`LAYOUTS`: 3 families x 1-4 runways); `B.capacity` is gone.
 - A new or re-spaced plane that would stand at a full airport holds there instead. Buying planes does not move holding ones.
 - Routing, capacity and cost still use the schedule without holding: passengers do not avoid a congested airport, and holding planes cost the same per day.

@@ -1,7 +1,8 @@
 // Planes, every tick. A landed plane first lets people off one by one (arrivals leave, transfers queue for their next
 // flight), then boards the longest waiting people for its next stop, and leaves. Each takes half of B.boardingH. Everybody
 // pays for the leg when boarding (the ledger adds it to cash); measured rates feed the UI. Shortly before landing a plane
-// needs a free gate, and no other plane of its connection at that airport. Otherwise it flies rounds of B.holdH until there is, first come, first served.
+// needs a free gate, and no other plane of its connection at that airport. Otherwise it flies rounds of B.holdH until there is, first come, first served,
+// but a plane that waits for another one of its own connection only joins that line once the other has left. This spreads bunched planes.
 // Connections advance one after another within a tick, so a gate can change hands up to one tick early or late.
 import { B } from '../balance.ts';
 import { deboard, payLeg } from '../passengers.ts';
@@ -163,6 +164,9 @@ export const ops: SystemDef<Env> = {
           }
         }
       }
+      // Waiting for a plane of the same connection: not in line yet, so other connections go first. The tiny steps keep their own order.
+      units.filter(({ op }) => op.mode === 'hold' && units.some(x => gateAt(x.op) === goal(op)))
+        .sort((x, y) => x.op.since! - y.op.since!).forEach(({ op }, k) => { op.since = ctx.day + k * 1e-9; });
     }
     // Sold planes: whoever was on board gets off at the gate, or where they were flying to
     for (const [id, op] of s.planeOps) if (!live.has(id)) {

@@ -68,7 +68,7 @@ export function gateUse(s: SimState, i: number): { used: number; routes: Set<num
 }
 /** Whether airport i has a gate for a plane that wants to land. A connection uses at most one gate per airport, even when
  *  others are free. First come, first served: one gate stays free for every other connection without a gate that has a
- *  plane holding longer (it may still have to finish its round). */
+ *  plane longer in line (`since`; it may still have to finish its round). */
 export function hasGate(w: World, s: SimState, i: number, op: PlaneOp): boolean {
   const { used, routes, holding } = gateUse(s, i), since = op.mode === 'hold' ? op.since! : Infinity;
   const before = new Set(holding.filter(o => o.since! < since).map(o => o.route));

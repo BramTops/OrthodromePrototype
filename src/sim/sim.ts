@@ -106,12 +106,13 @@ export class Sim {
     return Math.max(...this.unlockedTypes().map(t => t.range)) * tanks;
   }
   /** Gates of airport i, how many are taken, and how many planes are about to land (taken too) or holding for one (of one connection, when given).
-   *  `taken`: per taken gate (one per connection) whether its plane is about to land, and whether it keeps a plane holding: one of its own connection, or of one that needs any gate. */
+   *  `taken`: per taken gate (one per connection) whether its plane is about to land, and its tone: 'warn' = a plane of the same connection waits for it, 'bad' = other connections wait for any gate.
+   *  `short`: whether the given connection is one of those. */
   gates(i: number, route?: number) {
     const { used, routes, landing, holding } = R.gateUse(this.state, i), count = (ops: typeof holding) => ops.filter(o => route === undefined || o.route === route).length;
-    const any = holding.some(o => !routes.has(o.route));
-    const taken = [...routes].map(r => ({ soon: landing.some(o => o.route === r), blocking: any || holding.some(o => o.route === r) })).sort((x, y) => +x.soon - +y.soon);
-    return { total: R.gates(this.world, this.state, i), used, taken, landing: count(landing), holding: count(holding) };
+    const total = R.gates(this.world, this.state, i), short = new Set(holding.map(o => o.route).filter(r => !routes.has(r))).size > total - used;
+    const taken = [...routes].map(r => ({ soon: landing.some(o => o.route === r), tone: holding.some(o => o.route === r) ? 'warn' : short ? 'bad' : '' })).sort((x, y) => +x.soon - +y.soon);
+    return { total, used, taken, landing: count(landing), holding: count(holding), short: short && route !== undefined && !routes.has(route) };
   }
   /** Price of one more gate, null at the maximum. */
   gateCost(i: number): number | null { return B.gateCost[R.gates(this.world, this.state, i) - 1] ?? null; }
