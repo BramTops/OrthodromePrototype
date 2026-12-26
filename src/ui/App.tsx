@@ -37,13 +37,7 @@ const readAa = (): AaMode => {
 const HIDDEN_CLOCK = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 200)'], { type: 'text/javascript' }));
 const AUTOSAVE_MS = 30_000; // also saved whenever the tab is hidden, reloaded or closed
 
-const viewed = new Set<string>();
-/** Reports a virtual page to Vercel Analytics, once per page load: the free plan has a monthly limit. The address bar stays as it is. */
-function trackView(path: string, route = path) {
-  if (viewed.has(path)) return;
-  viewed.add(path);
-  pageview({ route, path });
-}
+let playingViewed = false; // '/playing' is reported to Vercel Analytics once per page load, airports on every select
 
 export function App() {
   const [sim, setSim] = useState<Sim | null>(null);
@@ -259,8 +253,8 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
 
   useEffect(() => {
     if (!active.started || isDemo) return;
-    trackView('/playing');
-    if (sel?.kind === 'airport' && !sel.auto) trackView(`/playing/airport/${active.airports[sel.i].iata}`, '/playing/airport/[code]');
+    if (!playingViewed) { playingViewed = true; pageview({ route: '/playing', path: '/playing' }); }
+    if (sel?.kind === 'airport' && !sel.auto) pageview({ route: '/playing/airport/[code]', path: `/playing/airport/${active.airports[sel.i].iata}` });
   }, [active, active.started, sel, isDemo]);
 
   useEffect(() => {
