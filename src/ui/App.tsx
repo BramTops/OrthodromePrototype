@@ -1,3 +1,4 @@
+import { pageview } from '@vercel/analytics';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Globe, type Selection } from '../globe/Globe';
 import type { ColorMode } from '../globe/colors';
@@ -31,6 +32,14 @@ const readAa = (): AaMode => {
   return localStorage.getItem('orthodrome.smaa') === '1' ? 'smaa' : 'msaa';
 };
 const AUTOSAVE_MS = 30_000; // also saved whenever the tab is hidden, reloaded or closed
+
+const viewed = new Set<string>();
+/** Reports a virtual page to Vercel Analytics, once per page load: the free plan has a monthly limit. The address bar stays as it is. */
+function trackView(path: string, route = path) {
+  if (viewed.has(path)) return;
+  viewed.add(path);
+  pageview({ route, path });
+}
 
 export function App() {
   const [sim, setSim] = useState<Sim | null>(null);
@@ -237,6 +246,12 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   useEffect(() => { globe.current?.frameSelection(sel, intro); }, [sel, sim, active.started, intro, ready, view]);
 
   const isDemo = new URLSearchParams(location.search).has('demo');
+
+  useEffect(() => {
+    if (!active.started || isDemo) return;
+    trackView('/playing');
+    if (sel?.kind === 'airport' && !sel.auto) trackView(`/playing/airport/${active.airports[sel.i].iata}`, '/playing/airport/[code]');
+  }, [active, active.started, sel, isDemo]);
 
   useEffect(() => {
     if (isDemo) return; // starts by itself, would fill up the saves

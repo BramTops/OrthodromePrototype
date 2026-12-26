@@ -54,7 +54,7 @@ export function Notifications() {
       if (!shown && !seen.get(keyOf(t))!.dismissed) next.push({ ...t, id: nextId.current++ });
     }
     if (next.length !== items.length || next.some((n, x) => n !== items[x])) setItems(next);
-    if (news && !sel && !first) select({ kind: 'airport', i: news.i }); // not for what was already going on in a loaded game
+    if (news && !sel && !first) select({ kind: 'airport', i: news.i, auto: true }); // not for what was already going on in a loaded game
   });
 
   const dismiss = (n: Item) => {

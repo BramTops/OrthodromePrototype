@@ -16,7 +16,7 @@ import type { WorldAssets } from './world/ground';
 import { airportModel } from './world/models';
 import { World } from './world/World';
 
-export type Selection = { kind: 'airport'; i: number } | { kind: 'route'; id: number } | { kind: 'country'; cc: string } | null;
+export type Selection = { kind: 'airport'; i: number; auto?: boolean /* selected by the game, not the player */ } | { kind: 'route'; id: number } | { kind: 'country'; cc: string } | null;
 
 export interface GlobeCallbacks {
   onAirport(i: number): void;
