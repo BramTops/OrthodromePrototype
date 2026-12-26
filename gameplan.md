@@ -85,7 +85,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Mechanic | Rules |
 |---|---|
 | Demand | Two knobs per airport: **spawn speed** (how fast it generates passengers) and **desirability** (how often other airports pick it as a destination), multiplied by a distance decay curve that flattens in later eras. World events can shift either knob independently |
-| Routing & hopping | Choose the path with the earliest expected arrival. Add flight time and estimated waiting time at each stop using queue length, recent throughput and flight frequency. If disconnected, route to the reachable airport geographically closest to the destination and wait there. Choose on spawn and transfer. Reconsider waiting passengers when the network changes, preserving their waiting time |
+| Routing & hopping | Choose the path with the earliest expected arrival, where every layover also counts as extra hours for the inconvenience (`B.layoverH`). Add flight time and the expected wait for each flight from its frequency and queue. Travellers always underestimate queues (`B.queueWeight`, 30% of the real queueing time): they assume management will fix them soon. If disconnected, route to the reachable airport geographically closest to the destination and wait there. Choose on spawn and transfer. Reconsider waiting passengers when the network changes, preserving their waiting time |
 | Boarding & deboarding | Everyone deboards first. Final arrivals leave the simulation and transfers join their next queue. Board longest-waiting passengers for the next stop first. A large arrival can briefly overwhelm an outgoing queue |
 | Queues & overflow | One queue per outgoing flight at each airport (plus an unrouted queue for passengers stranded at a frontier airport). Soft cap per queue (upgradable via airport queue level): queues can exceed their cap into red-zone overflow and passengers wait until resolved — one queue can overflow while other queues at the same airport stay underused |
 | Routes | Cost to open grows with distance; assigned planes set frequency. No timetables |
@@ -346,7 +346,7 @@ Planes stay on their connection and sell for 50%. A new plane includes Extra tan
 | Research | Cost | Effect |
 |---|---|---|
 | Cabin layout | $400K | +25% seats |
-| Engine tuning | $500K | +10% speed |
+| Engine tuning | $500K | +15% speed |
 | Extra tanks | $600K | +25% range |
 | Efficiency | $800K | -10% operating cost |
 | Jet engine (needs Albatross + 2 upgrades) | $8M | Starts jet age: Arrow 100, demand x2.5 |

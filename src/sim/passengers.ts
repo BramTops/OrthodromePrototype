@@ -3,10 +3,10 @@ import { B } from './balance.ts';
 import { distance } from './rules.ts';
 import type { Edge, Passenger, Queue, RecordId, SimState, World } from './state.ts';
 
-/** Expected hours until boarding when joining this queue now: half the time between departures, plus the time the
- *  scheduled seats need to clear the people ahead. (Seats, not measured passengers: a quiet connection is not a slow one.) */
+/** Expected hours until boarding when joining this queue now: half the time between departures, plus B.queueWeight of
+ *  the time the scheduled seats need to clear the people ahead. (Seats, not measured passengers: a quiet connection is not a slow one.) */
 export function waitHours(s: SimState, e: Edge): number {
-  return 12 / e.freq + 24 * (s.queues.get(e.key)?.pax.length ?? 0) / e.seats;
+  return 12 / e.freq + B.queueWeight * 24 * (s.queues.get(e.key)?.pax.length ?? 0) / e.seats;
 }
 
 /** Index of `at` and the airport to head for, in the routing tables. */

@@ -20,6 +20,8 @@ export const B = {
   fareBase: 60, // high fares on purpose (1950s): 1,000 km = $210. Has to cover ~2 legs per person; a bare tree of connections should still lose money
   farePerKm: 0.15,
   boardingH: 2, // ground time per stop: half to deboard, half to board, one by one (8 real seconds at 1x)
+  layoverH: 6, // inconvenience of one layover, in hours of travel time, on top of the real wait for the next flight
+  queueWeight: 0.3, // share of the real queueing time people count on when choosing a flight; too low on purpose: they assume management will fix it soon
   flyingHoursPerDay: 16,
   sellFactor: 0.5,
   countryPriceK: 100_000, // spec had 250K: start cash could not buy any large neighbour
@@ -68,7 +70,7 @@ export const RESEARCH: Research[] = [
   { id: 'heron', name: 'Heron 28', cost: 300_000, desc: 'Unlocks the Heron 28: 32 seats, 2,400 km.', requires: [], unlocksType: 'heron' },
   { id: 'albatross', name: 'Albatross 60', cost: 1_500_000, desc: 'Unlocks the Albatross 60: 60 seats, 5,500 km.', requires: ['heron'], unlocksType: 'albatross' },
   { id: 'cabin', name: 'Cabin layout', cost: 400_000, desc: '+25% seats.', requires: [], upgrade: 'cabin' },
-  { id: 'tuning', name: 'Engine tuning', cost: 500_000, desc: '+10% speed.', requires: [], upgrade: 'tuning' },
+  { id: 'tuning', name: 'Engine tuning', cost: 500_000, desc: '+15% speed.', requires: [], upgrade: 'tuning' },
   { id: 'tanks', name: 'Extra tanks', cost: 600_000, desc: '+25% range.', requires: [], upgrade: 'tanks' },
   { id: 'efficiency', name: 'Efficiency', cost: 800_000, desc: '-10% operating cost.', requires: [], upgrade: 'efficiency' },
   {
@@ -79,7 +81,7 @@ export const RESEARCH: Research[] = [
 
 export const UPGRADE_EFFECT: Record<UpgradeId, { seats?: number; speed?: number; range?: number; cost?: number }> = {
   cabin: { seats: 1.25 },
-  tuning: { speed: 1.1 },
+  tuning: { speed: 1.15 },
   tanks: { range: 1.25 },
   efficiency: { cost: 0.9 },
 };

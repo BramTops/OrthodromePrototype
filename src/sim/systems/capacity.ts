@@ -1,5 +1,6 @@
 // Seats, frequency and operating cost per route, the network graph and the score. Only changes when the fleet changes or
 // an airport opens.
+import { B } from '../balance.ts';
 import { groups, mainSize, operates, planeStats, roundTrips } from '../rules.ts';
 import type { SystemDef } from '../scheduler.ts';
 import type { Edge, Env, RouteCap } from '../state.ts';
@@ -23,7 +24,7 @@ export const capacity: SystemDef<Env> = {
       caps.set(r.id, { capacity, roundTrips: trips, speed: on ? speedSum / r.planes.length : 0, cost });
       if (!on) continue;
       // Planes fly B.flyingHoursPerDay, so a leg takes half of a stretched round trip (see ops.legDays)
-      const e = { route: r.id, km: r.dist, h: 12 * r.planes.length / trips, freq: trips, seats: capacity };
+      const e = { route: r.id, km: r.dist, h: 12 * r.planes.length / trips + B.layoverH, freq: trips, seats: capacity };
       edges.push({ ...e, from: r.a, to: r.b, key: r.id * 2 }, { ...e, from: r.b, to: r.a, key: r.id * 2 + 1 });
     }
     s.routeCap = caps; s.edges = edges;

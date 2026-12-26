@@ -112,7 +112,7 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 
 - Owner: main network = largest connected group.
 - Systems: worldGrowth, capacity, routing, reroute, demand, spawn, ops, economy, reputation, ledger. `passengers.ts` = choice of flight, queueing, paying, arriving.
-- Loop-free: each hop must lower the scheduled (queue-free) time to the target; within that the earliest expected arrival wins, using the live queues at the airport where the choice is made.
+- Loop-free: each hop must lower the scheduled (queue-free) time to the target, plus `B.layoverH` per layover; within that the earliest expected arrival wins, using the live queues at the airport where the choice is made. Owner: people count only `B.queueWeight` of the queueing time, they assume management will fix it soon.
 - Waiting time uses scheduled seats instead of measured throughput (deviation from the plan): a quiet connection has low throughput but is not slow.
 - Time stops while a free country has to be picked. Airports no unlocked aircraft can serve do not count as "left to open". Countries with exactly 3 airports therefore get a free second country at once.
 - Reputation no longer changes demand. Start airports must be linkable by a Sparrow.

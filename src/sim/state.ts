@@ -9,7 +9,7 @@ export interface PlaneStats { seats: number; speed: number; range: number; costP
 export interface RouteCap { capacity: number; roundTrips: number; speed: number; cost: number } // seats per direction/day; cost/day
 /** Published per-route view: RouteCap plus measured passengers/day (both directions) that joined its queues and boarded, and income/day. */
 export interface RouteStats extends RouteCap { desired: number; carried: number; revenue: number }
-/** One direction of an operating connection. `h` = boarding and flying, `freq` = departures/day, `seats` = seats/day. */
+/** One direction of an operating connection. `h` = boarding and flying, plus B.layoverH (also on the first flight, which is the same for every path), `freq` = departures/day, `seats` = seats/day. */
 export interface Edge { from: number; to: number; route: number; key: number; km: number; h: number; freq: number; seats: number }
 /** One passenger. `fare` = part of the direct origin-destination fare still to be paid. `path` = airports so far, from the origin,
  *  `born` = day they appeared; both are missing for people from saves of before the statistics (they are not counted there). */
