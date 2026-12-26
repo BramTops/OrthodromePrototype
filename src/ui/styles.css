@@ -306,14 +306,18 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 }
 .launch { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
 .splash h1 { width: fit-content; margin: 0; font: italic 900 min(6.2vw, 13vh)/1 Arial, sans-serif; letter-spacing: -.065em; text-transform: uppercase; color: white; text-shadow: 0 4px 26px #00132b; }
-.scoreboard { width: min(720px, 100%); flex: 0 1 auto; min-height: 0; margin: 0 0 auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.scoreboard { position: absolute; right: 0; bottom: 0; width: min(460px, 100%); max-height: 100%; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .scoreboard-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .scoreboard-head h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
 .scoreboard-head .dim { font-size: 12px; }
 .scoreboard .table-wrap { min-height: 0; }
 .scoreboard th { cursor: default; font-size: 12px; }
 .scoreboard td { font-size: 13px; white-space: nowrap; }
-.scoreboard .clip { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.scoreboard .clip { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.scoreboard .clip button { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.scoreboard .details td { padding-top: 2px; border-top: 0; color: var(--dim); white-space: normal; }
+.scoreboard .details span { display: inline-block; margin-right: 14px; }
+.scoreboard .details b { color: var(--text); }
 .scoreboard tr.mine td { background: rgba(76, 201, 240, 0.08); }
 .scoreboard .empty { padding: 12px 4px; color: var(--dim); font-size: 13px; }
 .splash svg { display: block; width: 100%; color: var(--accent); margin-bottom: -.08em; }
@@ -349,6 +353,7 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .save .icon { position: absolute; right: 10px; padding: 6px; }
 .save .icon .ico { display: block; margin: 0; color: inherit; font-size: 18px; }
 .save strong { font-size: 22px; font-style: italic; }
+@media (max-width: 1320px) { .scoreboard { position: static; flex: 0 1 auto; min-height: 0; margin: auto 0 0 auto; } } /* no room beside the menu: above it */
 @media (max-width: 720px) {
   .start { inset: auto 3vw 2vh; transform: none; width: auto; max-height: 44vh; padding: 12px; }
   .start p { margin: 6px 0; }
@@ -358,9 +363,8 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
   .splash nav span, .splash nav small { display: none; }
   .splash { background: linear-gradient(transparent, #030913ed 80%); }
   .splash h1 { font-size: 10.5vw; }
-  .scoreboard .extra { display: none; }
   .scoreboard th, .scoreboard td { padding-inline: 5px; }
-  .scoreboard .clip { max-width: 26vw; }
+  .scoreboard .clip { max-width: 22vw; }
 }
 
 .toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); z-index: 20; background: rgba(60, 14, 26, 0.95); border: 1px solid rgba(239, 71, 111, 0.5); padding: 8px 14px; border-radius: 8px; box-shadow: var(--raised); }

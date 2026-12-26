@@ -194,6 +194,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
       const gap = now - last;
       const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
       last = now;
+      if (sim.started && !sim.over && speedRef.current !== null) sim.state.playtime += dt;
       if (sim.started && !sim.over && !sim.mustExpand && speedRef.current !== null && speedRef.current > 0) {
         acc += dt * speedRef.current * GAME_HOURS_PER_SEC / STEP_HOURS; // in steps
         for (let n = 0; acc >= 1 && n < MAX_TICKS_PER_FRAME && !sim.mustExpand; n++) { sim.tick(STEP_HOURS / 24); acc -= 1; }

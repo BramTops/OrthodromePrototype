@@ -13,6 +13,7 @@ interface ScoreEntry {
   paxPerDay: number;
   cash: number;
   days: number;
+  playtime?: number; // real seconds; missing in older scores
   country: string;
   updatedAt: number;
 }
@@ -89,6 +90,7 @@ export async function POST(request: Request): Promise<Response> {
   const rawPax = Number(body.paxPerDay);
   const rawCash = Number(body.cash);
   const rawDays = Number(body.days);
+  const rawPlaytime = body.playtime === undefined ? undefined : Number(body.playtime); // not sent by tabs still running an older version
 
   if (!UUID_RE.test(id)) return json({ error: 'Invalid run id' }, 400);
   if (!name || name.length > 24) return json({ error: 'Name must be 1-24 characters' }, 400);
@@ -96,11 +98,13 @@ export async function POST(request: Request): Promise<Response> {
   if (!Number.isFinite(rawPax) || rawPax < 0 || rawPax > 1e9) return json({ error: 'Invalid paxPerDay' }, 400);
   if (!Number.isFinite(rawCash) || Math.abs(rawCash) > 1e15) return json({ error: 'Invalid cash' }, 400);
   if (!Number.isFinite(rawDays) || rawDays < 0 || rawDays > 1e7) return json({ error: 'Invalid days' }, 400);
+  if (rawPlaytime !== undefined && !(rawPlaytime >= 0 && rawPlaytime <= 1e9)) return json({ error: 'Invalid playtime' }, 400);
 
   try {
     const entry: ScoreEntry = {
       id, name, country,
       paxPerDay: Math.round(rawPax), cash: Math.round(rawCash), days: Math.floor(rawDays),
+      playtime: rawPlaytime === undefined ? undefined : Math.round(rawPlaytime),
       updatedAt: Date.now(),
     };
     await redis.eval(SAVE_SCRIPT, [DATA_KEY, RANK_KEY], [id, JSON.stringify(entry)]);

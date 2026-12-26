@@ -45,6 +45,7 @@ export interface World {
 
 export interface SimState {
   runId: string; // stable UUID for this run (scoreboard key; never changes once created)
+  playtime: number; // real seconds this run was open and visible, paused or not (added up by the UI clock)
   seed: number; // the run's seed (all randomness derives from it)
   rng: number; // PRNG state, advanced by rules.random
   // Player-owned: changed only by commands (Sim methods), between ticks
@@ -105,7 +106,7 @@ function newRunId(): string {
 
 export function createState(startCash: number, repStart: number, seed: number): SimState {
   return {
-    runId: newRunId(), seed, rng: seed,
+    runId: newRunId(), playtime: 0, seed, rng: seed,
     started: false, day: 0, cash: startCash, era: 1,
     researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(), gates: new Map(), runways: new Map(),
     routes: [], closedAt: new Set(), planes: [], nextId: 1,

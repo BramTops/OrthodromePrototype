@@ -9,6 +9,7 @@ export interface ScoreEntry {
   paxPerDay: number;
   cash: number;
   days: number;
+  playtime?: number; // real seconds; missing in scores of before it was recorded
   country: string;
   updatedAt: number;
 }
@@ -54,6 +55,7 @@ export function submitScore(sim: Sim): void {
     paxPerDay: Math.round(sim.state.delivered.rate),
     cash: Math.round(sim.cash),
     days: Math.floor(sim.day),
+    playtime: Math.round(sim.state.playtime),
     country,
   };
   const sig = `${payload.name}|${payload.paxPerDay}|${payload.cash}|${payload.days}`;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AIRCRAFT, B, RESEARCH, type AircraftType } from '../sim/balance';
 import type { Offer } from '../sim/sim';
 import { money, num } from '../sim/types';
@@ -159,8 +159,11 @@ function homeName({ sim }: SavedRun) {
   return sim.countries.get(home)?.name ?? home;
 }
 
+const playtime = (s?: number) => (s === undefined ? '–' : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`);
+
 function Scoreboard({ scores, myIds }: { scores: ScoreEntry[] | null | undefined; myIds: Set<string> }) {
   const { sim } = useGame();
+  const [open, setOpen] = useState<string | null>(null);
   if (scores === null) return null; // hidden when API is unavailable (e.g. offline / local Vite dev)
   return (
     <section className="scoreboard glass" aria-label="Scoreboard">
@@ -177,27 +180,27 @@ function Scoreboard({ scores, myIds }: { scores: ScoreEntry[] | null | undefined
                 <th className="num">#</th>
                 <th>Name</th>
                 <th className="num">Pax/d</th>
-                <th className="num">Cash</th>
-                <th className="num">Days</th>
-                <th className="extra">Start</th>
-                <th className="num extra">Recorded</th>
+                <th className="num">Recorded</th>
+                <th className="num" data-tip="Real time played">Played</th>
               </tr>
             </thead>
             <tbody>
               {scores.map((s, i) => {
                 const when = new Date(s.updatedAt);
                 const country = sim.countries.get(s.country)?.name ?? s.country;
-                return (
-                  <tr key={s.id} className={myIds.has(s.id) ? 'mine' : ''}>
+                const expanded = open === s.id;
+                return <Fragment key={s.id}>
+                  <tr className={'click' + (myIds.has(s.id) ? ' mine' : '')} onClick={() => setOpen(expanded ? null : s.id)}>
                     <td className="num dim">{i + 1}</td>
-                    <td className="clip" data-tip={s.name}><b>{s.name}</b></td>
+                    <td className="clip" data-tip={s.name}><button aria-expanded={expanded}>{s.name}</button></td>
                     <td className="num"><b>{num(s.paxPerDay)}</b></td>
-                    <td className="num">{money(s.cash)}</td>
-                    <td className="num">{num(s.days)}</td>
-                    <td className="clip extra" data-tip={country}>{country}</td>
-                    <td className="num dim extra" data-tip={when.toLocaleString()}>{when.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                    <td className="num dim" data-tip={when.toLocaleString()}>{when.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                    <td className="num">{playtime(s.playtime)}</td>
                   </tr>
-                );
+                  {expanded && <tr className="details"><td /><td colSpan={4}>
+                    <span>Cash <b>{money(s.cash)}</b></span><span>Game days <b>{num(s.days)}</b></span><span>Started in <b>{country}</b></span>
+                  </td></tr>}
+                </Fragment>;
               })}
             </tbody>
           </table>
