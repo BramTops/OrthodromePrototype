@@ -122,6 +122,8 @@ function AircraftTypes() {
   );
 }
 
+const expansionHelp = 'New airports unlock automatically at a steady pace. Connect each one to your network. Once all reachable airports in your current countries are open, your next country is free. Feeling brave? Unlock airports and countries early.';
+
 export function ExpandDialog() {
   const { sim, act, select, setDialog } = useGame();
   const rows = sim.nearestCountries(5).map(r => ({ ...r, name: sim.countries.get(r.cc)?.name ?? r.cc, pop: sim.countries.get(r.cc)?.pop ?? 0, airports: sim.airportsByCountry.get(r.cc)!.length, price: sim.countryPrice(r.cc) }));
@@ -133,6 +135,7 @@ export function ExpandDialog() {
   });
   return (
     <Modal wide title="Expand" onClose={() => setDialog(null)}>
+      <p>{expansionHelp}</p>
       <div className="toolbar">
         <button className="btn primary" disabled={!sim.canOpenNext()} title={sim.canOpenNext() ? 'Opens right away instead of on its planned date' : 'No airports left to open in your countries'} onClick={openNext}>
           {next ? `Open ${next.shortName} (${next.iata}) now` : 'Open next airport now'}</button>
@@ -238,7 +241,8 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
     </div>
     {popup === 'help' && <Modal title="How to play" onClose={back}>
         <p><b>Build your network.</b> Choose a home country. Drag from one airport to another to see the route cost. Release to open the route.</p>
-        <p><b>Keep queues moving.</b> Connect new airports and add capacity on busy routes. Red warnings mean you are losing reputation. At zero, the game ends.</p>
+        <p><b>Expand.</b> {expansionHelp}</p>
+        <p><b>Keep queues moving.</b> Add capacity on busy routes. Red warnings mean you are losing reputation. At zero, the game ends.</p>
         <p><b>Explore.</b> Drag the globe to turn it and scroll to zoom. Select airports and routes for details. Press Space to pause or resume.</p>
         <p className="dim">Games save automatically in this browser.</p>
     </Modal>}
