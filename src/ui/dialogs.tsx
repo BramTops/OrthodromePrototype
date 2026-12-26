@@ -43,7 +43,7 @@ export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, 
     <div className={'table-wrap' + (frozen ? ' frozen' : '')}>
       <table>
         <thead><tr>{cols.map(c => (
-          <th key={c.key} title={c.title} className={c.num ? 'num' : ''} onClick={() => { setSort({ key: c.key, desc: sort.key === c.key ? !sort.desc : true }); }}>
+          <th key={c.key} data-tip={c.title} className={c.num ? 'num' : ''} onClick={() => { setSort({ key: c.key, desc: sort.key === c.key ? !sort.desc : true }); }}>
             {c.label}{sort.key === c.key ? (sort.desc ? ' ↓' : ' ↑') : ''}
           </th>))}</tr></thead>
         <tbody onMouseEnter={() => setFrozen(sorted.map(rowKey))} onMouseLeave={() => setFrozen(null)}>{sorted.map(r => (
@@ -72,7 +72,7 @@ export function ResearchDialog() {
         <b>{r.name}</b>
         <small>{r.desc}</small>
         {done ? <span className="good">Researched</span>
-          : <button className="btn small primary" disabled={!!why} title={why ?? ''} onClick={() => act(() => sim.research(id), 'research')}>{why && why !== 'Not enough cash' ? why : `Research · ${money(r.cost)}`}</button>}
+          : <button className="btn small primary" disabled={!!why} data-tip={why ?? ''} onClick={() => act(() => sim.research(id), 'research')}>{why && why !== 'Not enough cash' ? why : `Research · ${money(r.cost)}`}</button>}
       </div>
     );
   };
@@ -137,7 +137,7 @@ export function ExpandDialog() {
     <Modal wide title="Expand" onClose={() => setDialog(null)}>
       <p>{expansionHelp}</p>
       <div className="toolbar">
-        <button className="btn primary" disabled={!sim.canOpenNext()} title={sim.canOpenNext() ? 'Opens right away instead of on its planned date' : 'No airports left to open in your countries'} onClick={openNext}>
+        <button className="btn primary" disabled={!sim.canOpenNext()} data-tip={sim.canOpenNext() ? 'Opens right away instead of on its planned date' : 'No airports left to open in your countries'} onClick={openNext}>
           {next ? `Open ${next.shortName} (${next.iata}) now` : 'Open next airport now'}</button>
         <span className="dim">Nearest countries in reach of your aircraft. Others can be unlocked from the map{sim.mustExpand && '. Your next country is free'}</span>
       </div>

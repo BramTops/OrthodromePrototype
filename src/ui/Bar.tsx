@@ -47,14 +47,14 @@ export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of:
     setText(val.current!, fmt(x));
   });
   return (
-    <span className="rate" title={(title ?? `${Math.round(pct)}%`) + (r ? `\nLast ${r.minutes} minutes: ${fmt(r.min)} to ${fmt(r.max)}` : '')}>
+    <span className="rate" data-tip={(title ?? `${Math.round(pct)}%`) + (r ? `\nLast ${r.minutes} minutes: ${fmt(r.min)} to ${fmt(r.max)}` : '')}>
       {label && <small>{label}</small>}
       <span className={'pbar ' + tone}>
         <i ref={fill} />
         {r && <s ref={band} />}
       </span>
       <b ref={val} className={'val' + (v < 0 ? ' bad' : '')} />
-      {t !== null && <span className={'trend ' + (t > 0 ? 'good' : t < 0 ? 'bad' : 'dim')} title={t > 0 ? 'Growing (last 60 s)' : t < 0 ? 'Shrinking (last 60 s)' : 'Steady (last 60 s)'}>{t > 0 ? '▲' : t < 0 ? '▼' : '–'}</span>}
+      {t !== null && <span className={'trend ' + (t > 0 ? 'good' : t < 0 ? 'bad' : 'dim')} data-tip={t > 0 ? 'Growing (last 60 s)' : t < 0 ? 'Shrinking (last 60 s)' : 'Steady (last 60 s)'}>{t > 0 ? '▲' : t < 0 ? '▼' : '–'}</span>}
     </span>
   );
 }
@@ -137,7 +137,7 @@ export function planeBars(sim: Sim, p: Plane): Spec[] {
 
 /** One pill per unit instead of a bar, coloured when taken: softer when `soon`, yellow when `blocking`. The empty trend keeps the value in line with the bars around it. */
 const Pills = ({ s, label }: { s: Spec; label: boolean }) => (
-  <span className="rate" title={s.title}>
+  <span className="rate" data-tip={s.title}>
     {label && <small>{s.label}</small>}
     <span className="pills">{Array.from({ length: s.of }, (_, i) => { const p = s.pills![i]; return <i key={i} className={p ? 'on' + (p.soon ? ' soon' : '') + (p.blocking ? ' warn' : '') : ''} />; })}</span>
     <b className="val">{s.fmt(s.v)}</b>

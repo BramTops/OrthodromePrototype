@@ -47,14 +47,14 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
       <div className="strip">
         <nav className="tools" aria-label="Lists">
           {(Object.keys(lists) as ListId[]).map(id => (
-            <button key={id} title={lists[id].title} className={`tool ${id}` + (list === id ? ' on' : '')} aria-expanded={list === id} onClick={() => { setDialog(null); p.setList(list === id ? null : id); }}>
+            <button key={id} data-tip={lists[id].title} aria-label={`${lists[id].title} ${lists[id].count}`} className={`tool ${id}` + (list === id ? ' on' : '')} aria-expanded={list === id} onClick={() => { setDialog(null); p.setList(list === id ? null : id); }}>
               {lists[id].icon}<span className="name">{lists[id].title}</span><span className="dim">{lists[id].count}</span>
             </button>
           ))}
         </nav>
         <nav className="tools" aria-label="Management">
           {manage.map(m => (
-            <button key={m.kind} title={m.title} className={`tool ${m.kind}` + (dialog?.kind === m.kind ? ' on' : '')} aria-expanded={dialog?.kind === m.kind} onClick={() => setDialog(dialog?.kind === m.kind ? null : { kind: m.kind })}>
+            <button key={m.kind} data-tip={m.title} aria-label={m.title} className={`tool ${m.kind}` + (dialog?.kind === m.kind ? ' on' : '')} aria-expanded={dialog?.kind === m.kind} onClick={() => setDialog(dialog?.kind === m.kind ? null : { kind: m.kind })}>
               {m.icon}<span className="name">{m.title}</span>
             </button>
           ))}
@@ -67,7 +67,7 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
         <Stat graph={graph(2)} label="Profit" value={<Num v={profit} fmt={v => `${money(v)}/d`} />} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
         <Stat graph={graph(3)} label="Cash" value={<Num v={sim.cash} fmt={money} />} tone={sim.cash < 0 ? 'bad' : ''} />
         <Stat title={`World seed ${sim.seed}`} label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
-        <div className="well speeds" title="Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)">
+        <div className="well speeds" data-tip="Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)">
           {SPEEDS.map(s => (
             <button key={s} disabled={s > 0 && sim.mustExpand} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
           ))}
@@ -106,10 +106,10 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   return (
     <div className="mapmenu">
-      <button className={'mapmenu-btn' + (open ? ' on' : '')} aria-expanded={open} title="Map options" onClick={() => setOpen(!open)}>
+      <button className={'mapmenu-btn' + (open ? ' on' : '')} aria-expanded={open} data-tip="Map options" aria-label="Map options" onClick={() => setOpen(!open)}>
         <LayersIcon />
       </button>
-      {p.started && <div className="legend map-legend" title="Route colours"><b>{cap(p.mode)}</b><span>{LEGEND[p.mode].labels[0]}</span><i style={{ background: legendGradient(p.mode) }} /><span>{LEGEND[p.mode].labels[1]}</span></div>}
+      {p.started && <div className="legend map-legend" data-tip="Route colours"><b>{cap(p.mode)}</b><span>{LEGEND[p.mode].labels[0]}</span><i style={{ background: legendGradient(p.mode) }} /><span>{LEGEND[p.mode].labels[1]}</span></div>}
       {open && (
         <div className="mapmenu-body">
           {p.started && <><small>Route colours</small>
@@ -130,8 +130,8 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
 /** Company figure; with `graph` a button that shows or hides its line in the graph. `children` replace the value. */
 function Stat({ label, value, tone = '', title, graph, children }: { label: string; value?: ReactNode; tone?: string; title?: string; graph?: { color: string; on: boolean; toggle(): void }; children?: ReactNode }) {
   const body = <><small>{label}</small>{children ?? <b className={tone}>{value}</b>}</>;
-  if (!graph) return <div className="well stat" title={title}>{body}</div>;
-  return <button className="well stat" title={title} aria-pressed={graph.on} style={graph.on ? { boxShadow: `inset 0 -3px ${graph.color}, var(--sunk)` } : undefined} onClick={graph.toggle}>{body}</button>;
+  if (!graph) return <div className="well stat" data-tip={title}>{body}</div>;
+  return <button className="well stat" data-tip={title} aria-pressed={graph.on} style={graph.on ? { boxShadow: `inset 0 -3px ${graph.color}, var(--sunk)` } : undefined} onClick={graph.toggle}>{body}</button>;
 }
 
 const KIND = { routes: 'route', airports: 'airport', destinations: 'destination' } as const;
@@ -145,10 +145,10 @@ function ListPopout({ id, icon, title, count, onClose }: { id: ListId; icon: Rea
     <div className="panel left pane">
       <div className="panel-head">
         <h3>{icon}{title} <span className="dim">{count}</span></h3>
-        <div className="seg mini" title="Bar shown in the list">
+        <div className="seg mini" data-tip="Bar shown in the list">
           {BARS[KIND[id]].map(b => <button key={b.id} className={bar === b.id ? 'on' : ''} onClick={() => { lastBar[id] = b.id; setBar(b.id); }}>{b.label}</button>)}
         </div>
-        <button className="icon" title="Close" onClick={onClose}>✕</button>
+        <button className="icon" data-tip="Close" aria-label="Close" onClick={onClose}>✕</button>
       </div>
       <Table bar={bar} />
     </div>
@@ -179,7 +179,7 @@ function AirportsTable({ bar }: { bar: string }) {
   const over = sim.overflowing(), opens = (i: number) => sim.upcoming.find(u => u.i === i)?.day;
   return <SortTable<number> rows={[...sim.unlocked, ...sim.upcoming.map(u => u.i)]} initial="bar" rowKey={i => i} empty="No airports"
     active={i => sel?.kind === 'airport' && sel.i === i} alert={i => over.get(i)} onRow={i => select({ kind: 'airport', i })} cols={[
-      { key: 'ap', label: 'Airport', value: i => sim.airports[i].iata, render: i => <div className="row-label" title={sim.airports[i].name}>{sim.airports[i].iata} <span className="dim">{sim.airports[i].shortName}</span>{opens(i) !== undefined && <small>opens {sim.dateText(opens(i)!)}</small>}</div> },
+      { key: 'ap', label: 'Airport', value: i => sim.airports[i].iata, render: i => <div className="row-label" data-tip={sim.airports[i].name}>{sim.airports[i].iata} <span className="dim">{sim.airports[i].shortName}</span>{opens(i) !== undefined && <small>opens {sim.dateText(opens(i)!)}</small>}</div> },
       barCol(bar, i => airportBars(sim, i, over.get(i))),
     ]} />;
 }
@@ -198,7 +198,7 @@ function DestinationsTable({ bar }: { bar: string }) {
     active={r => (r.route === undefined ? sel?.kind === 'airport' && sel.i === r.from : sel?.kind === 'route' && sel.id === r.route)} alert={r => r.level}
     onRow={r => select(r.route === undefined ? { kind: 'airport', i: r.from } : { kind: 'route', id: r.route })} cols={[
       { key: 'dest', label: 'From → to', value: r => `${ap[r.from].iata}-${to(r)?.iata ?? ''}`, render: r => (
-        <div className="row-label" title={`${ap[r.from].name} → ${to(r)?.name ?? 'no connection to where these people want to go'}`}>{ap[r.from].iata} <span className="dim">→</span> {to(r)?.iata} <span className="dim">{to(r)?.shortName ?? 'no connection'}</span></div>) },
+        <div className="row-label" data-tip={`${ap[r.from].name} → ${to(r)?.name ?? 'no connection to where these people want to go'}`}>{ap[r.from].iata} <span className="dim">→</span> {to(r)?.iata} <span className="dim">{to(r)?.shortName ?? 'no connection'}</span></div>) },
       barCol(bar, r => destinationBars(sim, r)),
     ]} />;
 }

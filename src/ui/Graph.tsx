@@ -63,7 +63,7 @@ export function Graph({ shown, days, setDays, onClose }: { shown: number[]; days
         <div className="chips" role="group" aria-label="Time frame">
           {FRAMES.map(f => <button key={f.days} className={'chip' + (days === f.days ? ' on' : '')} aria-pressed={days === f.days} onClick={() => setDays(f.days)}>{f.label}</button>)}
         </div>
-        <button className="icon" title="Close" onClick={onClose}>✕</button>
+        <button className="icon" data-tip="Close" aria-label="Close" onClick={onClose}>✕</button>
       </div>
       <div className="graph-legend">
         {lines.map(l => <span key={l.id}><i style={{ background: l.color }} />{l.label} <b>{l.fmt(at[l.id + 1])}</b></span>)}

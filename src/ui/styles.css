@@ -48,8 +48,9 @@ button, input, select { font: inherit; color: inherit; }
 .globe-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .globe-label { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: #fff; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
 .globe-label.sel { color: var(--warn); }
-.globe-tooltip { position: absolute; left: 0; top: 0; display: none; pointer-events: none; padding: 6px 9px; border-radius: 6px; background: rgba(5, 9, 18, 0.9); border: 1px solid var(--line); font-size: 12px; max-width: 280px; box-shadow: var(--raised); }
+.globe-tooltip, .tooltip { position: absolute; left: 0; top: 0; display: none; pointer-events: none; padding: 6px 9px; border-radius: 6px; background: rgba(5, 9, 18, 0.9); border: 1px solid var(--line); font-size: 12px; max-width: 280px; box-shadow: var(--raised); }
 .globe-tooltip span { color: var(--dim); font-size: 12px; }
+.tooltip { position: fixed; z-index: 40; white-space: pre-line; } /* over everything; texts use \n */
 /* Popup while dragging a new connection */
 .globe-tooltip.drag { padding: 9px 12px; border-color: var(--good); font-size: 13px; white-space: nowrap; max-width: none; }
 .globe-tooltip.drag.no { border-color: var(--bad); }

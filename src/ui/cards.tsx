@@ -41,7 +41,7 @@ export function DetailPanel() {
 function Item({ main, to, icon, title, bars, children }: { main?: boolean; to: Selection; icon?: ReactNode; title: ReactNode; bars?: Spec[]; children?: ReactNode }) {
   const { select } = useGame();
   return (
-    <section className={'item ' + (main ? 'main' : 'related')} onClick={main ? undefined : () => select(to)} title={main ? undefined : 'Select'}>
+    <section className={'item ' + (main ? 'main' : 'related')} onClick={main ? undefined : () => select(to)} data-tip={main ? undefined : 'Select'}>
       <div className="card-head">
         <h2>{icon}{title}</h2>
         {main ? <Close /> : <span className="icon">›</span>}
@@ -57,7 +57,7 @@ const price = (v: number) => v ? money(v) : 'free';
 
 function Close() {
   const { select } = useGame();
-  return <button className="icon close" title="Close (Esc)" onClick={() => select(null, false)}>✕</button>;
+  return <button className="icon close" data-tip="Close (Esc)" aria-label="Close" onClick={() => select(null, false)}>✕</button>;
 }
 
 /** Button in the banner that opens the list of upgrades, left of the panel. */
@@ -66,7 +66,7 @@ function Upgrades({ children }: { children: ReactNode }) {
   return <>
     <button className={'btn primary' + (open ? ' on' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>Upgrades</button>
     {open && <div className="upgrades pane">
-      <div className="panel-head"><h3>Upgrades</h3><button className="icon" title="Close" onClick={() => setOpen(false)}>✕</button></div>
+      <div className="panel-head"><h3>Upgrades</h3><button className="icon" data-tip="Close" aria-label="Close" onClick={() => setOpen(false)}>✕</button></div>
       {children}
     </div>}
   </>;
@@ -89,7 +89,7 @@ function AirportHero({ i }: { i: number }) {
       <AirportPreview step={airportModel(gates, i, sim.buildPhase(i))} />
       {sim.unlocked.has(i) && <Upgrades>
         {upgrades.map(u => (
-          <button key={u.name} className="btn" disabled={sim.cash < u.cost} title={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy, 'upgrade')}>
+          <button key={u.name} className="btn" disabled={sim.cash < u.cost} data-tip={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy, 'upgrade')}>
             <b>{u.name} <span className="dim">{num(u.from)} → {num(u.to)}</span></b><b>{money(u.cost)}</b><small>{u.desc}</small>
           </button>
         ))}
@@ -132,7 +132,7 @@ function AirportItem({ i, route }: { i: number; route?: number }) {
             {out.length ? [...out].sort((x, y) => queueMax(y) - queueMax(x)).map(o => {
               const q = o.queue, planes = sim.landed(o.route, i), { landing, holding } = sim.gates(i, o.route); // the live queue, so it moves together with the people on the plane
               return row(o.to, <>
-                {holding > 0 && <b className="warn" title="Flying rounds in front of the airport until a gate is free and no other plane of this connection is there">{holding} holding</b>}
+                {holding > 0 && <b className="warn" data-tip="Flying rounds in front of the airport until a gate is free and no other plane of this connection is there">{holding} holding</b>}
                 <span className="gate queue"><Bar v={q} of={soft} fmt={num} label="Queue" k={`c${o.route}.${i}.queue`} tone={levelTone(o.level)} title={`${num(q)} waiting, room for ${soft}${o.level === 'drain' ? '. Overflowing for too long: costs reputation' : o.level === 'over' ? '. Overflowing: costs reputation if it lasts' : ''}`} /></span>
                 <span className={'gate' + (planes.length ? '' : ' none')}>
                   <PlaneIcon />
@@ -184,7 +184,7 @@ function BuyRow({ id }: { id: number }) {
             {offers.map(x => <option key={x.t.id} value={x.t.id} disabled={typeof x.o === 'string'}>{x.t.name}{typeof x.o === 'string' ? ` · ${x.o}` : ''}</option>)}
           </select>
         </span>
-        <button className="btn small primary" disabled={!!why} title={why ?? 'Adds this plane to the connection'} onClick={() => act(() => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
+        <button className="btn small primary" disabled={!!why} data-tip={why ?? 'Adds this plane to the connection'} onClick={() => act(() => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
       </div>
       <div className="card-bars">
         <Bar label="Seats" v={t.seats} of={Math.max(...types.map(x => x.seats))} fmt={num} title="Relative to your other plane types" />
@@ -192,8 +192,8 @@ function BuyRow({ id }: { id: number }) {
       </div>
       {upgrades.length > 0 && (
         <div className="chips">{upgrades.map(u => included.includes(u.upgrade!)
-          ? <span key={u.id} className="chip on" title="Included: needed for this distance">{u.name}</span>
-          : <button key={u.id} className="chip" disabled title="Available once bought">+ {u.name} {money(sim.upgradeCost({ type: t.id }))}</button>)}</div>
+          ? <span key={u.id} className="chip on" data-tip="Included: needed for this distance">{u.name}</span>
+          : <button key={u.id} className="chip" disabled data-tip="Available once bought">+ {u.name} {money(sim.upgradeCost({ type: t.id }))}</button>)}</div>
       )}
     </div>
   );
@@ -271,7 +271,7 @@ function PlaneTrack({ p }: { p: Plane }) {
   const status = !op ? 'Not operating yet' : op.mode === 'fly' ? `Flying from ${from} to ${to}` : op.mode === 'hold' ? `Holding before ${to} until a gate is free`
     : `${op.mode === 'board' ? 'Boarding' : 'Deboarding'} at ${from}`;
   return (
-    <div className="track" title={status}>
+    <div className="track" data-tip={status}>
       <small>{a}</small>
       <span className="line">{op && <i ref={mark} className={op.mode === 'hold' ? 'hold' : ''}><PlaneIcon /><AirportIcon /></i>}</span>
       <small>{b}</small>
@@ -289,10 +289,10 @@ function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) 
       <div className="row-main">
         <span className="row-label"><PlaneIcon />{Sim.type(p.type).name} <span className="dim">#{p.id}</span></span>
         {next && <button className="btn small sym" aria-label="Upgrade" disabled={sim.cash < next.price}
-          title={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. The price is the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
+          data-tip={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. The price is the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
           onClick={() => act(() => sim.replacePlane(p.id), 'upgrade')}>↑</button>}
-        {blocks.length > 0 && <button className="btn small sym" aria-label="Upgrade" disabled title={`No upgrade possible. ${blocks.join('. ')}`}>↑</button>}
-        <button className="btn small danger sym" aria-label="Sell" title={`Sell for +${money(sim.sellValue(p))} (${B.sellFactor * 100}% of its price)${last ? `. Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : ''}`}
+        {blocks.length > 0 && <button className="btn small sym" aria-label="Upgrade" disabled data-tip={`No upgrade possible. ${blocks.join('. ')}`}>↑</button>}
+        <button className="btn small danger sym" aria-label="Sell" data-tip={`Sell for +${money(sim.sellValue(p))} (${B.sellFactor * 100}% of its price)${last ? `. Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : ''}`}
           onClick={() => { act(() => sim.sellPlane(p.id), 'sell'); if (last) select(null, false); }}>$</button>
       </div>
       <PlaneTrack p={p} />
