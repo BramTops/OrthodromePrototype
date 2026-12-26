@@ -136,3 +136,10 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 - A new or re-spaced plane that would stand at a full airport holds there instead. Buying planes does not move holding ones.
 - Routing, capacity and cost still use the schedule without holding: passengers do not avoid a congested airport, and holding planes cost the same per day.
 - Owner: operating cost per km raised (about +10%), because longer boarding means fewer flights and so lower cost per day. Bot over 20 countries, 250 days: loses 8 instead of 4, but which ones is noisy (12 at exactly +10%). Routing keeps ignoring holding on purpose.
+
+## Statistics screen (2026-12-26)
+
+- Owner: a goal is to minimize layovers. Headline = share flying direct, shown next to connected airports (a tiny network scores 100%). No bonus in money or reputation: freed seats are the reward.
+- Income per seat used instead of profit per journey: plane costs do not depend on load, so splitting them over journeys would be arbitrary.
+- Break-even of a missing direct flight = travellers whose fares pay for one plane. They already pay now, so it only adds income when the freed seats get filled.
+- Measured on arrival, so people still waiting or stranded are not in it. `simtest DE 500`: journeys take about 280 KB of a 1.25 MB save (rounded tuples, dropped 10 days after the last arrival).

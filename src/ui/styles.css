@@ -81,6 +81,7 @@ button, input, select { font: inherit; color: inherit; }
 .tool.destinations .ico { color: #ff8fa3; }
 .tool.expand .ico { color: #7ddc84; }
 .tool.research .ico { color: #bba4ff; }
+.tool.stats .ico { color: #ffd166; }
 .strip { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 10px; background: #1a2638; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 -4px 16px rgba(0, 0, 0, 0.4); }
 .strip .gap { flex: 1; }
 /* Inset field in the status strip */
@@ -292,6 +293,24 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { font-size: 12px; border: 1px solid var(--line); background: transparent; border-radius: 10px; padding: 1px 7px; cursor: pointer; color: var(--dim); }
 .chip.on { color: var(--good); border-color: rgba(6, 214, 160, 0.4); cursor: default; }
+
+/* Statistics: a fixed height, so the dialog does not jump between tabs */
+.statistics { display: flex; flex-direction: column; gap: 10px; flex: 0 1 620px; min-height: 0; }
+.statistics > .seg { flex: none; }
+.statistics > [role=tablist] button { flex: 1; padding: 7px 9px; font-weight: 600; }
+.statistics > p + .seg { align-self: flex-start; }
+.statistics > p { flex: none; margin: 0; color: var(--dim); font-size: 13px; }
+.statistics td { vertical-align: top; }
+.statistics .row-label { font-weight: 600; }
+.statistics .row-label small { width: fit-content; max-width: 100%; }
+.statistics .row-label small.alt:hover { color: #fff; text-decoration: underline; }
+.statistics .kvs { flex: none; grid-template-columns: 1.4fr repeat(4, 1fr); align-items: end; margin: 0; padding: 14px 16px; border-radius: 7px; background: var(--well); box-shadow: var(--sunk); }
+.statistics .kv b { font-size: 20px; }
+.statistics .kv.goal b { font-size: 44px; line-height: 1.1; color: var(--text); }
+.statistics .split { display: grid; grid-template-columns: 90px 1fr 60px 90px; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 7px; background: var(--well); box-shadow: var(--sunk); }
+.statistics .split .pbar { width: 100%; }
+.statistics .split .num { font-weight: 600; }
+@media (max-width: 800px) { .statistics .kvs { grid-template-columns: 1fr 1fr; } }
 
 .rtree { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .rcol { display: flex; flex-direction: column; gap: 8px; }

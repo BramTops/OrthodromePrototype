@@ -1,7 +1,7 @@
 // What a single passenger does: choose the next flight, queue, pay and arrive. Used by the systems that move passengers.
 import { B } from './balance.ts';
 import { distance } from './rules.ts';
-import type { Edge, Passenger, Queue, SimState, World } from './state.ts';
+import type { Edge, Passenger, Queue, RecordId, SimState, World } from './state.ts';
 
 /** Expected hours until boarding when joining this queue now: half the time between departures, plus the time the
  *  scheduled seats need to clear the people ahead. (Seats, not measured passengers: a quiet connection is not a slow one.) */
@@ -53,11 +53,30 @@ export function payLeg(w: World, s: SimState, p: Passenger, at: number, to: numb
   return paid;
 }
 
+/** Adds a finished journey to the statistics. */
+function record(w: World, s: SimState, path: number[], born: number) {
+  const end = path.length - 1, hours = (s.day - born) * 24, direct = distance(w, path[0], path[end]);
+  let km = 0;
+  for (let k = 0; k < end; k++) km += distance(w, path[k], path[k + 1]);
+  s.flown += km;
+  const key = (path[0] < path[end] ? path : [...path].reverse()).join('-'), j = s.journeys.get(key);
+  const [rate, sum, day] = j ?? [0, 0, s.day], fade = Math.exp((day - s.day) / B.rateDays);
+  s.journeys.set(key, [+(rate * fade + 1 / B.rateDays).toFixed(4), +(sum * fade + hours / B.rateDays).toFixed(2), +s.day.toFixed(3)]);
+  const best = (id: RecordId, v: number) => { if (v > (s.records[id]?.v ?? 0)) s.records[id] = { v, path, day: s.day }; };
+  best('km', km); best('layovers', end - 1); best('hours', hours);
+  if (end > 1) best('detour', km / direct);
+}
+
 /** Everybody gets off: gone when this is their destination, otherwise back in a queue. */
 export function deboard(w: World, s: SimState, at: number, pax: Passenger[]) {
   for (const p of pax) {
-    if (p.dest === at) { s.delivered.total++; s.delivered.rate += 1 / B.rateDays; continue; }
-    p.hops++; p.queuedAt = s.day;
+    if (p.path && p.path.at(-1) !== at) p.path.push(at); // the same airport: their plane was moved or sold before it left
+    if (p.dest === at) {
+      s.delivered.total++; s.delivered.rate += 1 / B.rateDays;
+      if (p.path) record(w, s, p.path, p.born!);
+      continue;
+    }
+    p.queuedAt = s.day;
     join(w, s, at, p);
   }
 }

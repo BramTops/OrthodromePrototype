@@ -7,6 +7,7 @@ import type { SoundName } from './sound';
 export type Dialog =
   | { kind: 'research' }
   | { kind: 'expand' }
+  | { kind: 'stats' }
   | null;
 
 export interface Ctx {

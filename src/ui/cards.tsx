@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
-import { holdShare } from '../sim/rules';
+import { distance, holdShare } from '../sim/rules';
 import { Sim } from '../sim/sim';
 import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
@@ -10,6 +10,8 @@ import { airportModel } from '../globe/world/models';
 import { AirportPreview } from './AirportPreview';
 import { useGame } from './ctx';
 import { airportsDelta } from './dialogs';
+import { BuildDirect, perDay } from './stats';
+import { journeys } from '../sim/stats';
 import { AirportIcon, PlaneIcon, RouteIcon } from './icons';
 import { range } from './metrics';
 
@@ -27,7 +29,8 @@ export function DetailPanel() {
     hero = <RouteHero key={r.id} r={r} />;
     main = <RouteItem id={r.id} />;
     related = [r.a, r.b].map(i => <AirportItem key={i} i={i} route={r.id} />);
-  } else main = <CountryItem cc={sel.cc} />;
+  } else if (sel.kind === 'journey') main = <JourneyItem path={sel.path} />;
+  else main = <CountryItem cc={sel.cc} />;
   return (
     <div className="panel right detail">
       <div className="glass">{hero}{main}</div>
@@ -303,6 +306,38 @@ function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) 
           : <button key={u.id} className="chip" onClick={() => act(() => sim.applyUpgrade(p.id, u.upgrade as UpgradeId), 'upgrade')}>+ {u.name} {money(sim.upgradeCost(p))}</button>)}</div>
       )}
     </div>
+  );
+}
+
+/** A journey picked in the statistics: its connections, and the direct one when there is none yet. */
+function JourneyItem({ path }: { path: number[] }) {
+  const { sim, select, setDialog } = useGame();
+  const iata = (i: number) => sim.airports[i].iata, a = path[0], b = path[path.length - 1];
+  const all = journeys(sim).find(j => (j.a === a && j.b === b) || (j.a === b && j.b === a));
+  const routes = sim.routesOn(path), km = (x: number, y: number) => distance(sim.world, x, y);
+  const flown = path.slice(1).reduce((t, x, k) => t + km(path[k], x), 0), stops = path.length - 2;
+  return (
+    <Item main to={{ kind: 'journey', path }} icon={<RouteIcon />} title={<>{iata(a)} <span className="dim">–</span> {iata(b)}</>}>
+      <div className="kvs">
+        <div className="kv"><small>Travellers, all paths</small><b>{perDay(all?.rate ?? 0)}/d</b></div>
+        <div className="kv"><small>Layovers on this path</small><b>{stops}</b></div>
+        <div className="kv"><small>Flown</small><b>{num(flown)} km</b></div>
+        <div className="kv"><small>Direct distance</small><b>{num(km(a, b))} km</b></div>
+      </div>
+      <h4>Connections used</h4>
+      <div className="demand">
+        {routes.map((r, k) => (
+          <div key={k} className="drow" onClick={() => r && select({ kind: 'route', id: r.id })}>
+            <span className="row-label">{iata(path[k])} <span className="dim">–</span> {iata(path[k + 1])}</span>
+            {r ? <SpecBar s={routeBars(sim, r.id).find(s => s.id === 'thr')!} label={false} /> : <span className="dim">closed</span>}
+          </div>
+        ))}
+      </div>
+      <div className="actions">
+        {stops > 0 && <BuildDirect a={a} b={b} />}
+        <button className="btn small" onClick={() => setDialog({ kind: 'stats' })}>Statistics</button>
+      </div>
+    </Item>
   );
 }
 

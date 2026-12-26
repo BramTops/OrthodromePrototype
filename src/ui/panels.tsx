@@ -10,7 +10,7 @@ import { Graph, SERIES } from './Graph';
 import { range } from './metrics';
 import { SortTable, type Col } from './dialogs';
 import { setSoundOn, soundOn } from './sound';
-import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon } from './icons';
+import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon, StatsIcon } from './icons';
 
 export const ERA_NAMES = ['', 'Propeller era', 'Jet age'];
 export const SPEEDS = [0, 1, 2, 5, 10, 30, 60]; // keys: Space pauses, 1-6 pick the non-zero speeds
@@ -31,6 +31,7 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
   const manage = [
     { kind: 'expand', icon: <ExpandIcon />, title: 'Expand' },
     { kind: 'research', icon: <ResearchIcon />, title: 'Research' },
+    { kind: 'stats', icon: <StatsIcon />, title: 'Statistics' },
   ] as const;
   const profit = sim.profitPerDay;
   const [graphs, setGraphs] = useState<number[]>([]); // indices in SERIES

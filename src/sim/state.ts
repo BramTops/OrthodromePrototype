@@ -11,8 +11,15 @@ export interface RouteCap { capacity: number; roundTrips: number; speed: number;
 export interface RouteStats extends RouteCap { desired: number; carried: number; revenue: number }
 /** One direction of an operating connection. `h` = boarding and flying, `freq` = departures/day, `seats` = seats/day. */
 export interface Edge { from: number; to: number; route: number; key: number; km: number; h: number; freq: number; seats: number }
-/** One passenger. `fare` = part of the direct origin-destination fare still to be paid. */
-export interface Passenger { dest: number; fare: number; queuedAt: number; hops: number }
+/** One passenger. `fare` = part of the direct origin-destination fare still to be paid. `path` = airports so far, from the origin,
+ *  `born` = day they appeared; both are missing for people from saves of before the statistics (they are not counted there). */
+export interface Passenger { dest: number; fare: number; queuedAt: number; path?: number[]; born?: number }
+/** Arrivals over one path, both directions together: people per day (measured) and their summed hours from appearing to arriving, as of `day`.
+ *  A rounded tuple, because a big network has thousands of them and a save has to stay small. */
+export type Journey = [rate: number, hours: number, day: number];
+/** Highest value of this run (km, layovers, times the direct distance, hours) and the journey that set it. */
+export type RecordId = 'km' | 'layovers' | 'detour' | 'hours';
+export interface JourneyRecord { v: number; path: number[]; day: number }
 /** People waiting at airport `at`, longest first. `joined` = arrivals per day (measured), `over` = overflow clock in days. */
 export interface Queue { at: number; pax: Passenger[]; joined: number; over: number }
 /** A plane on a route: deboards (people from the previous leg) and boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg.
@@ -81,6 +88,9 @@ export interface SimState {
   spawned: number; // [spawn] passengers so far
   appeared: Map<number, { rate: number; day: number }>; // [spawn] from * airports + to -> new passengers per day (measured), as of `day`
   delivered: { total: number; rate: number }; // [ops] passengers that reached their destination, and per day (measured)
+  journeys: Map<string, Journey>; // [ops, pruned by history] airports of the path joined by '-', lowest end first
+  records: Partial<Record<RecordId, JourneyRecord>>; // [ops]
+  flown: number; // [ops] km travelled by everybody who arrived
   routeStats: Map<number, RouteStats>; // [economy] published per-route view
   daily: { revenue: number; cost: number }; // [economy] rates per day; revenue is measured
   planeOps: Map<number, PlaneOp>; // [ops] plane id -> where it is
@@ -114,6 +124,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,
     routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
     spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
+    journeys: new Map(), records: {}, flown: 0,
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },
     planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0, newPax: 0, newRevenue: 0 }, earned: 0, rosters: new Map(),
     reputation: repStart, repRate: 0, over: false, history: { recent: [], daily: [] },

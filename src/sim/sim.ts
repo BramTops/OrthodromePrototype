@@ -179,6 +179,10 @@ export class Sim {
   previewClose(id: number): number {
     return R.mainSize(R.groups(this.unlocked, this.routes.filter(r => r.id !== id && R.operates(this.state, r))).size) - this.connected;
   }
+  /** The connection of every leg of a path; undefined for one that has been closed. */
+  routesOn(path: number[]): (Route | undefined)[] {
+    return path.slice(1).map((b, k) => this.routes.find(r => R.pairKey(r.a, r.b) === R.pairKey(path[k], b)));
+  }
   /** Measured travellers/day and profit/day of a route (from actual departures). */
   routeResult(id: number) {
     const m = this.state.routeOps.get(id), cost = this.state.routeCap.get(id)?.cost ?? 0;

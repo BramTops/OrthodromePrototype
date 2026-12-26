@@ -15,6 +15,7 @@ import { Notifications, unsettledAirports } from './Notifications';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
 import { submitScore } from './scores';
+import { StatsDialog } from './stats';
 import { play, type SoundName } from './sound';
 
 /** Pacing: at 1x one game hour passes per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). The sim advances in
@@ -327,6 +328,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
             <DetailPanel />
             {dialog?.kind === 'research' && <ResearchDialog />}
             {dialog?.kind === 'expand' && <ExpandDialog />}
+            {dialog?.kind === 'stats' && <StatsDialog />}
           </div>
           <BottomBar speed={sim.mustExpand ? 0 : speed} setSpeed={changeSpeed} list={list} setList={setList} />
         </div>

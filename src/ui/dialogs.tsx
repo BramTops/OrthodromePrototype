@@ -9,7 +9,7 @@ import { MAX_SAVES, type SavedRun } from './saves';
 import { cleanName, fetchScores, getPlayerName, MAX_NAME_LEN, publicId, setPlayerName, type ScoreEntry } from './scores';
 import { play } from './sound';
 
-function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean }) {
   return (
     <div className="modal-bg" onMouseDown={e => { if (e.target === e.currentTarget) { play('close'); onClose(); } }}>
       <div className={'modal glass' + (wide ? ' wide' : '')}>
@@ -20,12 +20,12 @@ function Modal({ title, children, onClose, wide }: { title: ReactNode; children:
   );
 }
 
-export type Col<T> ={ key: string; label: string; title?: string; value(r: T): number | string; render?(r: T): ReactNode; num?: boolean };
+export type Col<T> = { key: string; label: string; title?: string; value(r: T): number | string; render?(r: T): ReactNode; num?: boolean };
 
 const QUEUE_ALERT = { ok: '', over: ' alert over', drain: ' alert' };
 /** Sortable table. While the pointer is over the rows their order is frozen, so live values cannot move a row away from the cursor. */
-export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, alert = () => 'ok', empty }: {
-  rows: T[]; cols: Col<T>[]; initial: string; asc?: boolean; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): 'ok' | 'over' | 'drain' | undefined; empty?: string;
+export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, alert = () => 'ok', empty, max }: {
+  rows: T[]; cols: Col<T>[]; initial: string; asc?: boolean; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): 'ok' | 'over' | 'drain' | undefined; empty?: string; max?: number /* rows shown, after sorting */;
 }) {
   const [sort, setSort] = useState({ key: initial, desc: !asc });
   const [frozen, setFrozen] = useState<(string | number)[] | null>(null);
@@ -40,6 +40,7 @@ export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, 
     const held = new Set(frozen);
     sorted = [...frozen.flatMap(k => byKey.get(k) ?? []), ...sorted.filter(r => !held.has(rowKey(r)))];
   }
+  if (max) sorted = sorted.slice(0, max);
   return (
     <div className={'table-wrap' + (frozen ? ' frozen' : '')}>
       <table>

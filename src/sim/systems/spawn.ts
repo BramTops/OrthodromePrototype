@@ -36,7 +36,7 @@ export const spawn: SystemDef<Env> = {
         const dest = d.dest[lo];
         s.spawned++;
         s.appeared.set(i * world.airports.length + dest, { rate: appearing(world, s, i, dest) + 1 / B.rateDays, day: s.day });
-        join(world, s, i, { dest, fare: fare(distance(world, i, dest)), queuedAt: s.day, hops: 0 });
+        join(world, s, i, { dest, fare: fare(distance(world, i, dest)), queuedAt: s.day, path: [i], born: s.day });
       }
       s.spawnLeft.set(i, left);
     }

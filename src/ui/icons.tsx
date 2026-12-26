@@ -46,6 +46,13 @@ export const ExpandIcon = () => (
   </Svg>
 );
 
+export const StatsIcon = () => (
+  <Svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
+    <path d="M5 20v-7h3.5v7zM10.25 20V4h3.5v16zM15.5 20V9.5H19V20z" fill="currentColor" fillOpacity={0.35} />
+    <path d="M3 20h18" />
+  </Svg>
+);
+
 export const LayersIcon = () => (
   <Svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
     <path d="M12 3l9 5-9 5-9-5z" fill="currentColor" fillOpacity={0.35} />

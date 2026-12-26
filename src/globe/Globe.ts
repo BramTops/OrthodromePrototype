@@ -16,7 +16,7 @@ import type { WorldAssets } from './world/ground';
 import { airportModel } from './world/models';
 import { World } from './world/World';
 
-export type Selection = { kind: 'airport'; i: number; auto?: boolean /* selected by the game, not the player */ } | { kind: 'route'; id: number } | { kind: 'country'; cc: string } | null;
+export type Selection = { kind: 'airport'; i: number; auto?: boolean /* selected by the game, not the player */ } | { kind: 'route'; id: number } | { kind: 'country'; cc: string } | { kind: 'journey'; path: number[] /* airports, in order */ } | null;
 
 export interface GlobeCallbacks {
   onAirport(i: number): void;
@@ -155,7 +155,7 @@ export class Globe {
   private viewDirty = true; // camera or label set changed, so HTML overlays must be repositioned
   private pendingHover: PointerEvent | null = null;
   private w = 1; private h = 1; // container size, cached so screen() never forces a layout
-  private selectedRoute: number | null = null;
+  private selectedRoutes = new Set<number>();
   private sim: Sim | null = null;
   private clock = 0; // game days incl. fraction, for plane animation
   private raf = 0;
@@ -589,10 +589,9 @@ export class Globe {
 
   update(sim: Sim, sel: Selection, mode: ColorMode) {
     this.sim = sim;
-    const selAirport = sel?.kind === 'airport' ? sel.i : -1;
     const selCountry = sel?.kind === 'country' ? sel.cc : '';
-    this.selectedRoute = sel?.kind === 'route' ? sel.id : null;
-    const selRoute = this.selectedRoute !== null ? sim.routes.find(r => r.id === this.selectedRoute) : undefined;
+    this.selectedRoutes = new Set(sel?.kind === 'route' ? [sel.id] : sel?.kind === 'journey' ? sim.routesOn(sel.path).flatMap(r => r?.id ?? []) : []);
+    const selEnds = new Set(sel?.kind === 'airport' ? [sel.i] : sel?.kind === 'journey' ? sel.path : sim.routes.flatMap(r => (this.selectedRoutes.has(r.id) ? [r.a, r.b] : [])));
 
     const upcoming = new Set(sim.upcoming.map(u => u.i));
     // Country statuses only change when airports/countries are unlocked or range changes
@@ -608,7 +607,7 @@ export class Globe {
       if (u.share.value !== share || u.c.value !== color) { u.share.value = share; u.c.value = color; this.needsRender = true; }
     }
     this.planeTypes = new Map(sim.planes.map(p => [p.id, p.type]));
-    const akey = `${stateKey}|${[...upcoming].map(i => sim.buildPhase(i)).join()}|${[...sim.state.gates].join(';')}|${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
+    const akey = `${stateKey}|${[...upcoming].map(i => sim.buildPhase(i)).join()}|${[...sim.state.gates].join(';')}|${[...selEnds]}|${sim.started ? '' : selCountry}|${[...over].join(';')}`;
     const okey = `${stateKey}|${selCountry}`;
     const status = akey !== this.airportKey || okey !== this.overlayKey
       ? new Map(this.countryList.map(c => [c.cc, sim.started ? sim.countryStatus(c.cc) : 'locked'])) : null;
@@ -653,7 +652,7 @@ export class Globe {
       if (models) { this.airportModels = []; this.airportModelsDirty = true; }
       this.airports.forEach((a, i) => {
         let c: THREE.Color, s: number;
-        if (i === selAirport || (selRoute && (selRoute.a === i || selRoute.b === i))) { c = C_SEL; s = 0.045; }
+        if (selEnds.has(i)) { c = C_SEL; s = 0.045; }
         else if (over.has(i)) { c = over.get(i) === 'drain' ? C_ALERT : C_OVER; s = 0.045; }
         else if (sim.unlocked.has(i) || preview.has(i)) { c = C_UNLOCKED; s = a.large ? 0.04 : 0.032; }
         else if (upcoming.has(i)) { c = C_SOON; s = 0.03; }
@@ -682,7 +681,7 @@ export class Globe {
       const cap2 = (st?.capacity ?? 0) * 2;
       const value = !st ? 0 : mode === 'saturation' ? (cap2 ? st.carried / cap2 : 0)
         : mode === 'profit' ? st.revenue - st.cost : cap2 ? st.desired / cap2 : 0;
-      const selected = r.id === this.selectedRoute;
+      const selected = this.selectedRoutes.has(r.id);
       const lm = arc.line.material as LineMaterial, gm = arc.glow.material as LineMaterial;
       const color = arcColor(mode, value);
       const width = selected ? 4.5 : 1.6 + Math.min(3, cap2 / 300);
@@ -722,10 +721,10 @@ export class Globe {
       const text = this.airports[i].iata + (upcoming.has(i) ? ` · ${sim.dateText(sim.upcoming.find(u => u.i === i)!.day)}` : '');
       if (d.textContent !== text) { d.textContent = text; d.classList.toggle('soon', upcoming.has(i)); }
     }
-    const labelSelKey = `${selAirport}|${selRoute ? `${selRoute.a},${selRoute.b}` : ''}`;
+    const labelSelKey = [...selEnds].join();
     if (labelsChanged || labelSelKey !== this.labelSelKey) {
       this.labelSelKey = labelSelKey;
-      for (const [i, d] of this.labels) d.classList.toggle('sel', i === selAirport || !!selRoute && (selRoute.a === i || selRoute.b === i));
+      for (const [i, d] of this.labels) d.classList.toggle('sel', selEnds.has(i));
     }
   }
 
@@ -876,6 +875,7 @@ export class Globe {
     const arcPts = (id: number) => this.arcs.get(id)?.pts.filter((_, k) => k % 8 === 0) ?? []; // arc apex included
     let pts: THREE.Vector3[] = [];
     if (sel?.kind === 'route') pts = arcPts(sel.id);
+    else if (sel?.kind === 'journey') pts = [...sel.path.map(i => this.airportVecs[i]), ...sim.routesOn(sel.path).flatMap(r => (r ? arcPts(r.id) : []))];
     else if (sel?.kind === 'airport') {
       pts = [this.airportVecs[sel.i]];
       for (const r of sim.routes) if (r.a === sel.i || r.b === sel.i) pts.push(...arcPts(r.id));
@@ -1124,7 +1124,7 @@ export class Globe {
       for (const r of sim.routes) {
         const arc = this.arcs.get(r.id);
         if (!arc || !r.planes.length) continue;
-        const sel = r.id === this.selectedRoute;
+        const sel = this.selectedRoutes.has(r.id);
         for (const l of arc.loops) l.busy = false;
         r.planes.forEach(pid => {
           const op = sim.state.planeOps.get(pid);
