@@ -17,6 +17,7 @@ import { loadSaves, newSaveKey, type SavedRun } from './saves';
 import { submitScore } from './scores';
 import { StatsDialog } from './stats';
 import { play, type SoundName } from './sound';
+import { useThoughts } from './thoughts';
 
 /** Pacing: at 1x one game hour passes per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). The sim advances in
  *  fixed steps of 1/8 game hour (half a real second at 1x), fine enough for queues to drain visibly during boarding. */
@@ -154,6 +155,8 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   const selected = useRef(sel);
   selected.current = sel;
   const connect = useRef<(a: number, b: number) => void>(() => {});
+  const running = active.started && !active.over && !active.mustExpand && !preview && speed > 0;
+  const mind = useThoughts(active, running, speed <= 2); // faster planes would drag their bubbles across the map
 
   const select = useCallback((s: Selection) => setSel(s), []);
   const pick = useCallback((s: Selection) => { play('select'); setSel(s); }, []); // on the globe
@@ -248,6 +251,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
 
   useEffect(() => { globe.current?.setSmaa(aa === 'smaa'); }, [sim, aa, view, ready]);
   useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, view, ready, msaa]);
+  useEffect(() => { globe.current?.setBubbles(mind.thoughts.filter(t => !t.leaving)); }, [sim, mind.thoughts, view, ready, msaa]);
   // Camera follows the selection (nothing selected = all unlocked airports). Runs after commit so the open detail panel is measurable.
   useEffect(() => { globe.current?.frameSelection(sel, intro); }, [sel, sim, active.started, intro, ready, view]);
 
@@ -319,7 +323,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   return (
     <SimCtx.Provider value={ctx}>
       <div className="globe" inert={intro || !!preview} ref={globeEl} />
-      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} started={active.started}>{active.started && <Notifications />}</MapMenu>}
+      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} started={active.started}>{active.started && <Notifications {...mind} running={running} />}</MapMenu>}
       <output hidden ref={perf} className="perf" aria-live="off" />
       {active.started ? (
         <div className="hud">

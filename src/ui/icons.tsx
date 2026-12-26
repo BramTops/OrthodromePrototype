@@ -60,6 +60,14 @@ export const LayersIcon = () => (
   </Svg>
 );
 
+export const ThoughtIcon = () => (
+  <Svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round">
+    <path d="M7.5 16a4 4 0 0 1-1-7.8A5.5 5.5 0 0 1 17 7.3a4.4 4.4 0 0 1 .5 8.7z" fill="currentColor" fillOpacity={0.35} />
+    <circle cx="8" cy="19.3" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="5" cy="21.7" r="0.9" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
 export const TrashIcon = () => (
   <Svg fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round">
     <path d="M6 7l1 13.5h10L18 7z" fill="currentColor" fillOpacity={0.2} />

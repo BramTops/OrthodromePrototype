@@ -98,6 +98,14 @@ function simplifyRing(pts: THREE.Vector3[], tolSq: number): THREE.Vector3[] {
   return out;
 }
 
+/** A thought bubble at an airport, or where a plane is: it stays there, or moves along (`follow`) until the plane lands. */
+export interface Bubble { id: number; text: string; at: { i: number } | { plane: number; follow: boolean } }
+/** `pos` = where it belongs (null = plane not drawn yet), `fixed` = that no longer changes, `spot` = place of the text around it (null = no room), `moved` = frame its plane was last drawn in. */
+interface BubbleView { at: Bubble['at']; el: HTMLDivElement; w: number; h: number; pos: THREE.Vector3 | null; fixed: boolean; moved: number; spot: { x: number; y: number } | null; checked: number }
+const BUBBLE_CHECK_MS = 250; // looks for a (better) free spot this often
+const BUBBLE_GAPS = [14, 32, 56, 88]; // px between the place and the text, nearest first
+const BUBBLE_SIDES = [[0, -1], [-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [0, 1]];
+
 interface AirportModelEntry { step: number; i: number; color: THREE.Color; strength: number }
 interface BorderBucket { mesh: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>; sphere: THREE.Sphere }
 
@@ -132,6 +140,7 @@ export class Globe {
   private labelLayer: HTMLDivElement;
   private labels = new Map<number, HTMLDivElement>();
   private labelPos = new Map<number, string>(); // last written transform ('' = hidden), avoids per-frame DOM writes
+  private bubbles = new Map<number, BubbleView>();
   private tooltip: HTMLDivElement;
   private airportVecs: THREE.Vector3[];
   private headings: THREE.Vector3[] = []; // which way each airport model faces
@@ -888,6 +897,89 @@ export class Globe {
     this.frame(pts);
   }
 
+  // ---------- thought bubbles ----------
+
+  setBubbles(list: Bubble[]) {
+    const ids = new Set(list.map(b => b.id));
+    for (const [id, v] of this.bubbles) if (!ids.has(id)) {
+      this.bubbles.delete(id);
+      v.el.classList.add('gone');
+      setTimeout(() => v.el.remove(), 250);
+    }
+    for (const b of list) if (!this.bubbles.has(b.id)) {
+      const el = document.createElement('div'), p = document.createElement('p');
+      el.className = 'bubble';
+      p.textContent = b.text;
+      el.append(document.createElement('i'), document.createElement('i'), p);
+      this.labelLayer.appendChild(el);
+      const lines = document.createRange();
+      lines.selectNodeContents(p);
+      p.style.width = `${Math.ceil(lines.getBoundingClientRect().width) + 23}px`; // wrapped text leaves room at the right: as wide as its longest line, plus the padding
+      const pos = 'i' in b.at ? this.airportVecs[b.at.i] : null;
+      this.bubbles.set(b.id, { at: b.at, el, w: p.offsetWidth, h: p.offsetHeight, pos, fixed: !!pos, moved: 0, spot: null, checked: 0 });
+      this.needsRender = true; // finds the plane, also when nothing moves
+    }
+  }
+
+  private placeBubbles(now: number) {
+    for (const v of this.bubbles.values()) {
+      const s = v.pos && this.facing(v.pos) && this.rig.position.length() <= 5.5 ? this.screen(v.pos) : null;
+      if (!s || s.x < 0 || s.y < 0 || s.x > this.w || s.y > this.h) v.spot = null;
+      else {
+        v.el.style.transform = `translate(${s.x}px, ${s.y}px)`;
+        if (now - v.checked >= BUBBLE_CHECK_MS) {
+          v.checked = now;
+          v.spot = this.bubbleSpot(v, s.x, s.y);
+          if (v.spot) {
+            const { x, y } = v.spot, [far, near, text] = [v.el.children[0], v.el.children[1], v.el.children[2]] as HTMLElement[];
+            const ex = Math.max(x + 12, Math.min(x + v.w - 12, 0)), ey = Math.max(y, Math.min(y + v.h, 0)); // point of the text nearest to the place
+            text.style.translate = `${x}px ${y}px`;
+            far.style.translate = `${ex * 0.45}px ${ey * 0.45}px`;
+            near.style.translate = `${ex * 0.75}px ${ey * 0.75}px`;
+          }
+        }
+      }
+      v.el.classList.toggle('on', !!v.spot);
+    }
+  }
+
+  /** Top left corner for a bubble, relative to its place at x, y: never over an airport, a label, a panel or another bubble, and over as little
+   *  of the connections as possible. Null when there is no room. */
+  private bubbleSpot(v: BubbleView, x: number, y: number): { x: number; y: number } | null {
+    const taken: [l: number, t: number, r: number, b: number][] = [], near = this.nearness(this.rig.position.length()), reach = this.reach();
+    this.airports.forEach((_, i) => {
+      if (this.hidden.has(i) || !this.facing(this.airportVecs[i])) return;
+      const s = this.screen(this.airportVecs[i]), r = this.pickRadius(i, near, reach), label = this.labels.get(i);
+      taken.push([s.x - r, s.y - r, s.x + r, s.y + r]);
+      if (label) { const l = s.x + this.labelShift(); taken.push([l, s.y - 10, l + 10 * label.textContent!.length, s.y + 10]); }
+    });
+    const c = this.container.getBoundingClientRect();
+    document.querySelectorAll('.mapmenu, .panel, .bottombar, .notice, .modal').forEach(e => {
+      const r = e.getBoundingClientRect();
+      taken.push([r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]);
+    });
+    for (const o of this.bubbles.values()) if (o !== v && o.spot && o.pos) {
+      const s = this.screen(o.pos);
+      taken.push([s.x + o.spot.x, s.y + o.spot.y, s.x + o.spot.x + o.w, s.y + o.spot.y + o.h]);
+    }
+    const lines: { x: number; y: number }[] = [];
+    for (const arc of this.arcs.values()) for (let k = 0; k < arc.pts.length; k += 2) if (this.facing(arc.pts[k])) {
+      const s = this.screen(arc.pts[k]);
+      if (Math.abs(s.x - x) < 320 && Math.abs(s.y - y) < 320) lines.push(s);
+    }
+    let best: { x: number; y: number } | null = null, least = Infinity;
+    const rate = (px: number, py: number, start: number) => {
+      const l = x + px, t = y + py, r = l + v.w, b = t + v.h;
+      if (l < 6 || t < 6 || r > this.w - 6 || b > this.h - 6 || taken.some(o => l < o[2] + 4 && r > o[0] - 4 && t < o[3] + 4 && b > o[1] - 4)) return;
+      const cost = start + lines.filter(p => p.x > l && p.x < r && p.y > t && p.y < b).length;
+      if (cost < least) { least = cost; best = { x: px, y: py }; }
+    };
+    if (v.spot) rate(v.spot.x, v.spot.y, -2); // rather stays where it is
+    BUBBLE_GAPS.forEach((gap, g) => BUBBLE_SIDES.forEach(([sx, sy], k) =>
+      rate(sx * (gap + v.w / 2) - v.w / 2, sy * (gap + v.h / 2) - v.h / 2, g * 1.5 + k * 0.1)));
+    return best;
+  }
+
   // ---------- picking ----------
 
   private screen(v: THREE.Vector3) {
@@ -905,15 +997,22 @@ export class Globe {
   private reach() { return Math.max(1, this.modelScale(this.rig.position.length())); }
   private facing(v: THREE.Vector3) { return v.dot(this.camera.position) > 1.0; }
 
+  /** How close to airport i (px) a click selects it. */
+  private pickRadius(i: number, near: number, reach: number) {
+    const st = this.sim;
+    return (8 * near + (st?.unlocked.has(i) ? 14 : st?.ownedCountries.has(this.airports[i].cc) ? 10 : 7)) * reach;
+  }
+  /** Distance (px) of the labels to the right of their airport. */
+  private labelShift() { const dist = this.rig.position.length(); return 8 + 32 * this.nearness(dist) * Math.max(1, this.modelScale(dist)); }
+
   private pickAirport(x: number, y: number): number {
     let best = -1, bd = Infinity;
-    const st = this.sim, near = this.nearness(this.rig.position.length()), reach = this.reach();
-    this.airports.forEach((a, i) => {
+    const near = this.nearness(this.rig.position.length()), reach = this.reach();
+    this.airports.forEach((_, i) => {
       if (this.hidden.has(i) || !this.facing(this.airportVecs[i])) return;
       const s = this.screen(this.airportVecs[i]);
       const d = Math.hypot(s.x - x, s.y - y);
-      const reachPx = (8 * near + (st?.unlocked.has(i) ? 14 : st?.ownedCountries.has(a.cc) ? 10 : 7)) * reach;
-      if (d < reachPx && d < bd) { bd = d; best = i; }
+      if (d < this.pickRadius(i, near, reach) && d < bd) { bd = d; best = i; }
     });
     return best;
   }
@@ -1105,7 +1204,7 @@ export class Globe {
 
     const frame = Math.floor(now / PLANE_FRAME_MS);
     const animated = this.alerts > 0 || !!this.sim?.state.planeOps.size && this.clock !== this.renderedClock;
-    if (!this.needsRender && (!animated || frame === this.planeFrame)) return;
+    if (!this.needsRender && (!animated || frame === this.planeFrame)) { this.placeBubbles(now); return; } // panels can open while the globe stands still
     this.planeFrame = frame;
     this.renderedClock = this.clock;
     this.needsRender = false;
@@ -1135,6 +1234,11 @@ export class Globe {
           const f = (back ? 1 - at.along : at.along) * (pts.length - 1), i0 = Math.min(pts.length - 2, Math.floor(f));
           const p = _v.copy(pts[i0]).lerp(pts[i0 + 1], f - i0);
           pos.setXYZ(n, p.x, p.y, p.z);
+          for (const v of this.bubbles.values()) if (!v.fixed && 'plane' in v.at && v.at.plane === pid) {
+            v.pos = at.hold ? loop.pts[0].clone().lerp(loop.pts[LOOP_SEGMENTS / 2], 0.5) : p.clone(); // does not circle along
+            v.fixed = at.hold || !v.at.follow;
+            v.moved = now;
+          }
           // Heading on screen along the direction of travel
           const s0 = this.screen(pts[i0]), x0 = s0.x, y0 = s0.y, s1 = this.screen(pts[i0 + 1]);
           const sign = back ? -1 : 1;
@@ -1157,6 +1261,7 @@ export class Globe {
         ang.clearUpdateRanges(); ang.addUpdateRange(0, n); ang.needsUpdate = true;
       }
       this.lastPlanes = n;
+      for (const v of this.bubbles.values()) if (v.pos && v.moved !== now) v.fixed = true; // landed
     }
 
     if (this.viewDirty && this.world) this.world.update(this.camera, this.h, dist);
@@ -1199,12 +1304,13 @@ export class Globe {
     if (this.viewDirty) for (const [i, d] of this.labels) {
       const v = this.airportVecs[i];
       let t = '';
-      if (this.facing(v) && dist <= 5.5) { const s = this.screen(v); t = `translate(${s.x + 8 + 32 * near * grown}px, ${s.y - 8}px)`; }
+      if (this.facing(v) && dist <= 5.5) { const s = this.screen(v); t = `translate(${s.x + this.labelShift()}px, ${s.y - 8}px)`; }
       if (this.labelPos.get(i) === t) continue;
       this.labelPos.set(i, t);
       d.style.display = t ? 'block' : 'none';
       if (t) d.style.transform = t;
     }
+    this.placeBubbles(now);
     this.viewDirty = false;
     if (this.smaaPass && this.smaaTarget) {
       this.renderer.setRenderTarget(this.smaaTarget);

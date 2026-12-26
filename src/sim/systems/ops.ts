@@ -55,7 +55,7 @@ export const ops: SystemDef<Env> = {
     for (const q of s.queues.values()) q.joined *= decay;
     for (const q of s.unrouted.values()) q.joined *= decay;
     const start = ctx.day - dt;
-    const hold = (op: PlaneOp, leg: number, now: number) => { op.mode = 'hold'; op.left = HOLD_DAYS; op.dur = leg; op.since = now; op.cleared = false; };
+    const hold = (op: PlaneOp, leg: number, now: number) => { op.rounds = op.mode === 'hold' ? (op.rounds ?? 0) + 1 : 0; op.mode = 'hold'; op.left = HOLD_DAYS; op.dur = leg; op.since = now; op.cleared = false; };
     /** `before` = op.left at the start of this step. */
     const letOff = (op: PlaneOp, before: number) =>
       deboard(world, s, origin(op), op.pax.splice(0, Math.ceil(op.pax.length * (1 - aboard(op.left) / aboard(before)) - 1e-6)));

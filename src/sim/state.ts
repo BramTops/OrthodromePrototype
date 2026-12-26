@@ -24,8 +24,8 @@ export interface JourneyRecord { v: number; path: number[]; day: number }
 export interface Queue { at: number; pax: Passenger[]; joined: number; over: number }
 /** A plane on a route: deboards (people from the previous leg) and boards at the origin of leg `dir` (0 = a->b, 1 = b->a), then flies that leg.
  *  Without a free gate at the end of the leg it flies rounds there first ('hold'). `left` = days left of the mode, `dur` = length of the mode
- *  (holding: of the whole leg). `cleared` = flying with a gate reserved, `since` = day it joined the line for a gate: when it started holding, or when the last plane of its own connection left. */
-export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly' | 'hold'; left: number; dur: number; cleared?: boolean; since?: number; pax: Passenger[]; revenue: number; newRevenue: number; load: number }
+ *  (holding: of the whole leg). `cleared` = flying with a gate reserved, `since` = day it joined the line for a gate: when it started holding, or when the last plane of its own connection left. `rounds` = rounds flown so far while holding. */
+export interface PlaneOp { route: number; a: number; b: number; dir: 0 | 1; mode: 'deboard' | 'board' | 'fly' | 'hold'; left: number; dur: number; cleared?: boolean; since?: number; rounds?: number; pax: Passenger[]; revenue: number; newRevenue: number; load: number }
 /** Measured from actual boardings, per day: averaged twice over half of B.rateDays. `new...` = after the first average only (jumps at every departure). */
 export interface Measured { pax: number; revenue: number; newPax: number; newRevenue: number }
 /** Company figures at one moment: day, travellers/day, reputation, profit/day, cash. */

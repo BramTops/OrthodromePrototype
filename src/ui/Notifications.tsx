@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { allQueues } from '../sim/rules';
 import type { Sim } from '../sim/sim';
 import { useGame } from './ctx';
-import { AirportIcon, TrashIcon } from './icons';
+import { AirportIcon, ThoughtIcon, TrashIcon } from './icons';
+import type { useThoughts } from './thoughts';
 
 /** What a notification is about: an announced airport, an open one without connections, or an airport with a queue over its limit ('drain' = costs reputation). */
 interface Trigger { kind: 'soon' | 'unconnected' | 'over' | 'drain'; i: number; day?: number }
@@ -16,8 +17,8 @@ const keyOf = (t: Trigger) => `${t.kind}.${t.i}`;
 /** Airports whose overflow clocks have not run back to 0 yet: overflowing there again is not news. */
 export const unsettledAirports = (sim: Sim) => new Set(allQueues(sim.state).filter(q => q.over > 0).map(q => q.at));
 
-/** Below the map button: one notification per active trigger, the newest at the bottom. */
-export function Notifications() {
+/** Below the map button: one notification per active trigger, the newest at the bottom, and below those what passengers think. */
+export function Notifications({ thoughts, leave, remove, running }: ReturnType<typeof useThoughts> & { running: boolean }) {
   const { sim, sel, select } = useGame();
   const [items, setItems] = useState<Item[]>([]);
   const nextId = useRef(0);
@@ -81,6 +82,23 @@ export function Notifications() {
                   : n.kind === 'over' ? 'has a queue over its limit' : 'is losing you reputation'}
               </button>
               <button className="icon" data-tip="Dismiss" aria-label={`Dismiss notification for ${a.name}`} onClick={() => dismiss(n)}><TrashIcon /></button>
+            </div>
+          </li>
+        );
+      })}
+      {thoughts.map(t => {
+        const { to } = t, r = to.kind === 'route' ? sim.routes.find(x => x.id === to.id) : undefined;
+        const ends = to.kind === 'airport' ? [to.i] : to.kind === 'journey' ? [to.path[0], to.path[to.path.length - 1]] : r ? [r.a, r.b] : []; // none: closed since
+        return (
+          <li key={`thought${t.id}`} className={t.leaving ? 'leaving' : ''} inert={t.leaving} aria-live="off"
+            onAnimationEnd={e => { if (t.leaving && e.target === e.currentTarget) remove(t.id); }}>
+            <div className={'notification thought' + (running ? '' : ' paused')}>
+              <button className="open" data-tip="A passenger's thought. Click to go there" onClick={() => { if (ends.length) select(to); }}>
+                {/* The circle is the timer: the thought leaves when it is empty */}
+                <span className="ring" onAnimationEnd={() => leave(t.id)}><ThoughtIcon /></span>
+                <span><b>{ends.map(i => sim.airports[i].iata).join(' – ')}</b> <i>{t.text}</i></span>
+              </button>
+              <button className="icon" data-tip="Dismiss" aria-label="Dismiss thought" onClick={() => leave(t.id)}><TrashIcon /></button>
             </div>
           </li>
         );
