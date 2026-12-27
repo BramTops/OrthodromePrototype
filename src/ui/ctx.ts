@@ -17,8 +17,8 @@ export interface Ctx {
   select(s: Selection, fly?: boolean): void;
   /** Runs a sim command; a string result is shown as an error toast. `sound` plays when it worked. Returns whether it worked. */
   act(fn: () => unknown, sound?: SoundName): boolean;
-  /** Live place of a plane on its connection (0 = airport a, 1 = b); undefined while there is no globe. */
-  planeAt(op: PlaneOp, km: number): number | undefined;
+  /** Live place of a plane on its connection (0 = airport a, 1 = b), and on its holding loop (0..1) while in one; undefined while there is no globe. */
+  planeAt(op: PlaneOp, km: number): { at: number; loop?: number } | undefined;
   dialog: Dialog;
   setDialog(d: Dialog): void;
 }

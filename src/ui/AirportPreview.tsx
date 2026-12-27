@@ -5,16 +5,30 @@ import { airportGeometry } from '../globe/world/models';
 // Reuse one context and copy a still frame only when the airport model changes.
 let renderer: THREE.WebGLRenderer | undefined;
 
+export function renderStill(canvas: HTMLCanvasElement, scene: THREE.Scene, camera: THREE.Camera) {
+  renderer ??= new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  renderer.setSize(canvas.width, canvas.height, false);
+  renderer.render(scene, camera);
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(renderer.domElement, 0, 0);
+}
+
+/** The sun, from the given direction, and the sky. */
+export function addLights(scene: THREE.Scene, x: number, y: number, z: number) {
+  const sun = new THREE.DirectionalLight(0xffefd6, 2.1);
+  sun.position.set(x, y, z);
+  scene.add(sun, new THREE.HemisphereLight(0xe4f3ff, 0x8794ae, 1.65));
+}
+
 export function AirportPreview({ step }: { step: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const canvas = ref.current!, aspect = canvas.width / canvas.height;
-    renderer ??= new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setSize(canvas.width, canvas.height, false);
-    const scene = new THREE.Scene(), sun = new THREE.DirectionalLight(0xffefd6, 2.1);
-    sun.position.set(-2, 4, 1);
+    const scene = new THREE.Scene();
+    addLights(scene, -2, 4, 1);
     const geometry = airportGeometry(step), material = new THREE.MeshLambertMaterial({ vertexColors: true });
-    scene.add(new THREE.Mesh(geometry, material), sun, new THREE.HemisphereLight(0xe4f3ff, 0x8794ae, 1.65));
+    scene.add(new THREE.Mesh(geometry, material));
 
     // Fit the projected silhouette, including the control tower.
     const camera = new THREE.OrthographicCamera(-aspect, aspect, 1, -1, 0.1, 10);
@@ -29,10 +43,7 @@ export function AirportPreview({ step }: { step: number }) {
     camera.translateX(center.x);
     camera.translateY(center.y);
     camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
-    const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(renderer.domElement, 0, 0);
+    renderStill(canvas, scene, camera);
     geometry.dispose();
     material.dispose();
   }, [step]);

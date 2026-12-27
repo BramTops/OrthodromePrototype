@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
-import { distance, holdShare } from '../sim/rules';
+import { distance } from '../sim/rules';
 import { Sim } from '../sim/sim';
 import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
@@ -9,6 +9,7 @@ import type { Selection } from '../globe/Globe';
 import type { SoundName } from './sound';
 import { airportModel } from '../globe/world/models';
 import { AirportPreview } from './AirportPreview';
+import { RouteScene } from './RouteScene';
 import { useGame } from './ctx';
 import { airportsDelta } from './dialogs';
 import { BuildDirect, perDay } from './stats';
@@ -228,44 +229,17 @@ function useFrame(draw: () => void) {
   }, []);
 }
 
-/** In the 400 x 205 banner: x of the airports, and the height of the first plane holding above one. */
-const HERO = { x: [62, 338], hold: 78 };
-
-/** Banner of a connection: its airports (a left, b right) with an arc between them and every plane in the air at its live place. */
+/** Banner of a connection: its airports (a left, b right) and every plane at its live place. */
 function RouteHero({ r }: { r: Route }) {
   const { sim, planeAt } = useGame();
-  const planes = useRef<SVGGElement>(null), arc = useRef<SVGPathElement>(null);
-  const offsets = useRef(new WeakMap<Element, number[]>()), last = useRef(0); // x, y and angle of each plane relative to the arc
-  useFrame(() => {
-    const now = performance.now(), ease = 1 - Math.exp((last.current - now) / 200);
-    last.current = now;
-    const holding = [0, 0], path = arc.current!, len = path.getTotalLength(); // holding per direction
-    for (const g of (planes.current?.children ?? []) as Iterable<SVGGElement>) {
-      const o = sim.state.planeOps.get(Number(g.dataset.id)), at = o && planeAt(o, r.dist);
-      const flies = !!o && at !== undefined && at > 0 && at < 1; // 0 and 1 = on the ground
-      g.style.visibility = flies ? '' : 'hidden';
-      if (!flies) { offsets.current.delete(g); continue; }
-      // Not o.mode: planeAt looks ahead of the last sim step
-      const hold = Math.abs((o.dir ? at : 1 - at) - holdShare(r.dist)) < 1e-9;
-      const p = path.getPointAtLength(at * len), p0 = path.getPointAtLength(at * len - 1), p1 = path.getPointAtLength(at * len + 1);
-      const tilt = Math.atan2(p1.y - p0.y, p1.x - p0.x) * 180 / Math.PI;
-      // Holding planes are stacked, to stay visible
-      const target = hold ? [HERO.x[o.dir ? 0 : 1] - p.x, Math.max(14, HERO.hold - 14 * holding[o.dir]++) - p.y, -tilt] : [0, 0, 0];
-      const off = (offsets.current.get(g) ?? target).map((v, i) => v + (target[i] - v) * ease); // glides to and from the holding place
-      offsets.current.set(g, off);
-      g.setAttribute('transform', `translate(${p.x + off[0]} ${p.y + off[1]}) rotate(${tilt + off[2] + (o.dir ? -90 : 90)})`); // the icon points up
-      g.classList.toggle('hold', hold);
-    }
+  const [a, b] = [r.a, r.b].map(i => airportModel(sim.gates(i).total, i, sim.buildPhase(i)));
+  const spots = () => sim.planes.flatMap(p => {
+    const o = p.route === r.id ? sim.state.planeOps.get(p.id) : undefined, spot = o && planeAt(o, r.dist);
+    return spot ? [{ id: p.id, type: p.type, dir: o.dir, ...spot }] : [];
   });
   return (
     <div className="hero">
-      <div className="route-hero" aria-hidden="true">
-        {[r.a, r.b].map(i => <AirportPreview key={i} step={airportModel(sim.gates(i).total, i, sim.buildPhase(i))} />)}
-        <svg viewBox="0 0 400 205">
-          <path ref={arc} d={`M${HERO.x[0]} 118Q104 30 154 30H246Q296 30 ${HERO.x[1]} 118`} />
-          <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-13.5 -13.5)"><PlaneIcon /></g></g>)}</g>
-        </svg>
-      </div>
+      <RouteScene steps={[a, b]} spots={spots} />
       <Upgrades>{(buy, pressed) => <BuyRow id={r.id} buy={buy} pressed={!!pressed} />}</Upgrades>
     </div>
   );
@@ -277,10 +251,10 @@ function PlaneTrack({ p }: { p: Plane }) {
   const r = sim.routes.find(x => x.id === p.route)!, op = sim.state.planeOps.get(p.id);
   const mark = useRef<HTMLElement>(null);
   useFrame(() => {
-    const o = sim.state.planeOps.get(p.id), at = o && planeAt(o, r.dist);
+    const o = sim.state.planeOps.get(p.id), at = o && planeAt(o, r.dist)?.at;
     if (!o || at === undefined || !mark.current) return;
     mark.current.style.left = `${at * 100}%`;
-    const ground = at === 0 || at === 1; // as in RouteHero
+    const ground = at === 0 || at === 1; // as in RouteScene
     mark.current.toggleAttribute('data-ground', ground);
     mark.current.style.transform = `translate(-50%, -50%) rotate(${ground ? 0 : o.dir ? -90 : 90}deg)`;
   });

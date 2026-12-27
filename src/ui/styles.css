@@ -256,14 +256,10 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 @keyframes upgrades-in { from { opacity: 0; transform: translateX(20px); } }
 @media (prefers-reduced-motion: reduce) { .upgrades { animation: none; } }
 @media (max-width: 700px) { .upgrades { top: 60px; right: 20px; } } /* no room beside the panel: over it */
-/* The two canvases side by side above the button, the arc over them. As high as the banner of an airport (canvas of 860 x 440, at most 28vh) */
-.route-hero { position: relative; display: flex; justify-content: space-between; align-items: flex-end; width: min(100%, 28vh * 860 / 440); margin: 0 auto; aspect-ratio: 860 / 440; }
-.route-hero .airport-preview { width: 28%; margin: 0 1.5% 12.5%; }
-.route-hero svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* As high as the banner of an airport (canvas of 860 x 440, at most 28vh) */
+.route-hero { position: relative; width: min(100%, 28vh * 860 / 440); margin: 0 auto; aspect-ratio: 860 / 440; }
+.route-hero > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 .route-hero path { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; stroke-dasharray: 5 5; }
-.route-hero .ico { font-size: 27px; overflow: visible; }
-.route-hero .ico path { fill: #fff; stroke: #0a111d; stroke-width: 1; stroke-dasharray: none; }
-.route-hero .hold .ico path { fill: var(--warn); }
 .detail { gap: 10px; overflow-y: auto; border-radius: 10px; box-shadow: var(--drop); } /* its own shadow: it clips those of the cards */
 .detail > .glass { flex: none; overflow: clip; } /* clip, not hidden: keeps the sticky title working */
 .item { padding: 10px 14px; }
