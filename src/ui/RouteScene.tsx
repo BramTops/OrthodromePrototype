@@ -7,12 +7,12 @@ import { addLights, renderStill } from './AirportPreview';
 export interface PlaneSpot { id: number; type: string; dir: 0 | 1; at: number; loop?: number }
 
 // In units of the 400 x 205 banner, y down. Everything mirrors for airport b.
-const W = 400, H = 205, AIRPORT = { x: 60, y: 146, width: 112 }, PARKED = { x: 80, y: 151 }; // parked: in front of the terminal, roughly right for every airport model
-const LOOP = { r: 32, depth: 42, y: 82, step: 20, top: 20 }; // holding planes are stacked, `step` apart
+const W = 400, H = 205, AIRPORT = { x: 60, y: 134, width: 112 }, PARKED = { x: 80, y: 139 }; // parked: in front of the terminal, roughly right for every airport model
+const LOOP = { r: 32, depth: 42, y: 72, step: 20, top: 20 }; // holding planes are stacked, `step` apart
 const PLANE = 27 * 1.2; // length of every plane type
 const TILT = 0.23; // camera height in radians: almost on the ground
 const HEADING = 1.25; // nose just short of sideways (PI / 2), to show the wings
-const ARC = 'M96 142C130 92 152 34 200 34S270 92 304 142';
+const ARC = 'M96 130C126 92 154 54 200 54S274 92 304 130';
 
 /** Soft spot of light behind a plane at the gate, in the colour of a taken gate (--accent). */
 function glowTexture() {
