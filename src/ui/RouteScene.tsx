@@ -7,7 +7,7 @@ import { addLights, renderStill } from './AirportPreview';
 export interface PlaneSpot { id: number; type: string; dir: 0 | 1; at: number; loop?: number }
 
 // In units of the 400 x 205 banner, y down. Everything mirrors for airport b.
-const W = 400, H = 205, AIRPORT = { x: 60, y: 146, size: 112 }, PARKED = { x: 80, y: 151 }; // parked: in front of the terminal, roughly right for every airport model
+const W = 400, H = 205, AIRPORT = { x: 60, y: 146, width: 112 }, PARKED = { x: 80, y: 151 }; // parked: in front of the terminal, roughly right for every airport model
 const LOOP = { r: 32, depth: 42, y: 82, step: 20, top: 20 }; // holding planes are stacked, `step` apart
 const PLANE = 27 * 1.2; // length of every plane type
 const TILT = 0.23; // camera height in radians: almost on the ground
@@ -41,9 +41,10 @@ export function RouteScene({ steps: [a, b], spots }: { steps: [number, number]; 
     addLights(scene, -2, 3, 3);
     const airports = [a, b].map((step, i) => {
       const mesh = new THREE.Mesh(airportGeometry(step), material);
-      mesh.position.set(i ? W - AIRPORT.x : AIRPORT.x, -AIRPORT.y, -100);
       mesh.rotation.set(TILT, -0.2, 0);
-      mesh.scale.setScalar(AIRPORT.size);
+      const { min, max } = new THREE.Box3().setFromObject(mesh, true), scale = AIRPORT.width / (max.x - min.x);
+      mesh.scale.setScalar(scale);
+      mesh.position.set((i ? W - AIRPORT.x : AIRPORT.x) - scale * (min.x + max.x) / 2, -AIRPORT.y, -100);
       scene.add(mesh);
       return mesh;
     });
