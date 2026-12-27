@@ -100,9 +100,9 @@ function simplifyRing(pts: THREE.Vector3[], tolSq: number): THREE.Vector3[] {
 
 /** A thought bubble at an airport, or where a plane is: it stays there, or moves along (`follow`) until the plane lands. */
 export interface Bubble { id: number; text: string; at: { i: number } | { plane: number; follow: boolean } }
-/** `pos` = where it belongs (null = plane not drawn yet), `fixed` = that no longer changes, `spot` = place of the text around it (null = no room), `moved` = frame its plane was last drawn in. */
+/** `pos` = where it belongs (null = plane not drawn yet), `fixed` = that no longer changes, `spot` = place of the text around it (null = no room yet, never changes once set), `moved` = frame its plane was last drawn in. */
 interface BubbleView { at: Bubble['at']; el: HTMLDivElement; w: number; h: number; pos: THREE.Vector3 | null; fixed: boolean; moved: number; spot: { x: number; y: number } | null; checked: number }
-const BUBBLE_CHECK_MS = 250; // looks for a (better) free spot this often
+const BUBBLE_CHECK_MS = 250; // looks for a free spot this often, until there is one
 const BUBBLE_GAPS = [14, 32, 56, 88]; // px between the place and the text, nearest first
 const BUBBLE_SIDES = [[0, -1], [-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [0, 1]];
 
@@ -925,10 +925,10 @@ export class Globe {
   private placeBubbles(now: number) {
     for (const v of this.bubbles.values()) {
       const s = v.pos && this.facing(v.pos) && this.rig.position.length() <= 5.5 ? this.screen(v.pos) : null;
-      if (!s || s.x < 0 || s.y < 0 || s.x > this.w || s.y > this.h) v.spot = null;
-      else {
+      const inView = !!s && s.x >= 0 && s.y >= 0 && s.x <= this.w && s.y <= this.h;
+      if (inView) {
         v.el.style.transform = `translate(${s.x}px, ${s.y}px)`;
-        if (now - v.checked >= BUBBLE_CHECK_MS) {
+        if (!v.spot && now - v.checked >= BUBBLE_CHECK_MS) {
           v.checked = now;
           v.spot = this.bubbleSpot(v, s.x, s.y);
           if (v.spot) {
@@ -940,7 +940,7 @@ export class Globe {
           }
         }
       }
-      v.el.classList.toggle('on', !!v.spot);
+      v.el.classList.toggle('on', inView && !!v.spot);
     }
   }
 
@@ -975,7 +975,6 @@ export class Globe {
       const cost = start + lines.filter(p => p.x > l && p.x < r && p.y > t && p.y < b).length;
       if (cost < least) { least = cost; best = { x: px, y: py }; }
     };
-    if (v.spot) rate(v.spot.x, v.spot.y, -2); // rather stays where it is
     BUBBLE_GAPS.forEach((gap, g) => BUBBLE_SIDES.forEach(([sx, sy], k) =>
       rate(sx * (gap + v.w / 2) - v.w / 2, sy * (gap + v.h / 2) - v.h / 2, g * 1.5 + k * 0.1)));
     return best;
@@ -1205,7 +1204,7 @@ export class Globe {
 
     const frame = Math.floor(now / PLANE_FRAME_MS);
     const animated = this.alerts > 0 || !!this.sim?.state.planeOps.size && this.clock !== this.renderedClock;
-    if (!this.needsRender && (!animated || frame === this.planeFrame)) { this.placeBubbles(now); return; } // panels can open while the globe stands still
+    if (!this.needsRender && (!animated || frame === this.planeFrame)) { this.placeBubbles(now); return; } // panels can make room while the globe stands still
     this.planeFrame = frame;
     this.renderedClock = this.clock;
     this.needsRender = false;
@@ -1236,7 +1235,8 @@ export class Globe {
           const p = _v.copy(pts[i0]).lerp(pts[i0 + 1], f - i0);
           pos.setXYZ(n, p.x, p.y, p.z);
           for (const v of this.bubbles.values()) if (!v.fixed && 'plane' in v.at && v.at.plane === pid) {
-            v.pos = at.hold ? loop.pts[0].clone().lerp(loop.pts[LOOP_SEGMENTS / 2], 0.5) : p.clone(); // does not circle along
+            if (!at.hold) v.pos = p.clone();
+            else v.pos ??= loop.pts[0].clone().lerp(loop.pts[LOOP_SEGMENTS / 2], 0.5); // does not circle along
             v.fixed = at.hold || !v.at.follow;
             v.moved = now;
           }
