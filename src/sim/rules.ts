@@ -47,6 +47,7 @@ export function perk(s: SimState, p: Perk): number {
 }
 /** The technology still needed to improve an airport up to `value`; undefined when it is possible now. */
 export function missingTech(s: SimState, kind: AirportUpgrade, value: number) {
+  if (value <= 0) return undefined;
   const able = RESEARCH.filter(r => (r.opens?.[kind] ?? 0) >= value);
   return able.some(r => s.researched.has(r.id)) ? undefined : able.sort((x, y) => x.opens![kind]! - y.opens![kind]!)[0];
 }
