@@ -31,7 +31,7 @@ export const B = {
   gatesStart: { M: 1, L: 2 }, // planes that can be at an airport at the same time
   gateCost: [100_000, 200_000, 350_000, 550_000, 800_000, 1_100_000, 1_500_000], // price of the 2nd, 3rd, ... gate; the length sets the maximum
   holdH: 1, // one round of the holding pattern in front of a full airport
-  holdKm: 45, // the holding pattern starts this far before the airport (at most holdMaxShare of the connection)
+  holdKm: 63, // the holding pattern starts this far before the airport (at most holdMaxShare of the connection)
   holdMaxShare: 0.4,
   capUpgrade: [200_000, 500_000],
   runwayPerM: 1_000, // price per metre of runway extension
