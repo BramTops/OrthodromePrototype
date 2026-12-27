@@ -17,6 +17,7 @@ import { loadSaves, newSaveKey, type SavedRun } from './saves';
 import { submitScore } from './scores';
 import { StatsDialog } from './stats';
 import { play, type SoundName } from './sound';
+import { ThoughtBubble } from './ThoughtBubble';
 import { useThoughts } from './thoughts';
 
 /** Pacing: at 1x one game hour passes per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). The sim advances in
@@ -317,12 +318,13 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   return (
     <SimCtx.Provider value={ctx}>
       <div className="globe" inert={intro || !!preview} ref={globeEl} />
-      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} started={active.started}>{active.started && <Notifications {...mind} running={running} />}</MapMenu>}
+      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} started={active.started}>{active.started && <Notifications />}</MapMenu>}
       <output hidden ref={perf} className="perf" aria-live="off" />
       {active.started ? (
         <div className="hud">
           <div className="stage">
             <Notices />
+            <ThoughtBubble {...mind} running={running} />
             <DetailPanel />
             {dialog?.kind === 'research' && <ResearchDialog />}
             {dialog?.kind === 'expand' && <ExpandDialog />}

@@ -909,12 +909,13 @@ export class Globe {
     for (const b of list) if (!this.bubbles.has(b.id)) {
       const el = document.createElement('div'), p = document.createElement('p');
       el.className = 'bubble';
+      p.className = 'cloud';
       p.textContent = b.text;
       el.append(document.createElement('i'), document.createElement('i'), p);
       this.labelLayer.appendChild(el);
       const lines = document.createRange();
       lines.selectNodeContents(p);
-      p.style.width = `${Math.ceil(lines.getBoundingClientRect().width) + 23}px`; // wrapped text leaves room at the right: as wide as its longest line, plus the padding
+      p.style.width = `${Math.ceil(lines.getBoundingClientRect().width) + 37}px`; // wrapped text leaves room at the right: as wide as its longest line, plus the padding
       const pos = 'i' in b.at ? this.airportVecs[b.at.i] : null;
       this.bubbles.set(b.id, { at: b.at, el, w: p.offsetWidth, h: p.offsetHeight, pos, fixed: !!pos, moved: 0, spot: null, checked: 0 });
       this.needsRender = true; // finds the plane, also when nothing moves
@@ -954,7 +955,7 @@ export class Globe {
       if (label) { const l = s.x + this.labelShift(); taken.push([l, s.y - 10, l + 10 * label.textContent!.length, s.y + 10]); }
     });
     const c = this.container.getBoundingClientRect();
-    document.querySelectorAll('.mapmenu, .panel, .bottombar, .notice, .modal').forEach(e => {
+    document.querySelectorAll('.mapmenu, .panel, .bottombar, .notice, .thought, .modal').forEach(e => {
       const r = e.getBoundingClientRect();
       taken.push([r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top]);
     });
