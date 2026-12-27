@@ -144,3 +144,16 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 - Income per seat used instead of profit per journey: plane costs do not depend on load, so splitting them over journeys would be arbitrary.
 - Break-even of a missing direct flight = travellers whose fares pay for one plane. They already pay now, so it only adds income when the freed seats get filled.
 - Measured on arrival, so people still waiting or stranded are not in it. `simtest DE 500`: journeys take about 280 KB of a 1.25 MB save (rounded tuples, dropped 10 days after the last arrival).
+
+## Richer own world, dimmed locked countries (2026-12-27)
+
+- Owner: locked countries a bit darker and with less detail, own world more detailed; bigger and more varied airports, construction smoke, lights. No day/night cycle. Wants to decide per effect what is worth its cost.
+- Status texture (4096x2048, one channel, `Globe.drawStatus`) drives dimming, blur, sea light and trees/buildings; only own land is planted, spread over frames (`PLANT_MS`).
+- Airports about their original size again (20% larger was too big for the owner), 6 layout families (was 3); an existing save can show another layout for the same airport. Planes on the ground stay hidden (earlier owner choice).
+- Shadows are fake (outlines on the ground, flattened airport models), because the sun is fixed to the screen.
+- Second round by Astra (GPT-6.3) at the owner's request, art direction followed: much softer route shadows, quieter runway lights and ground, smaller smoke, locked land muted instead of blurred, fields and hedges, towns with streets (same curve in `BAKE_FRAG` and `World.plant`), embankments below airports. The title screen keeps the older landscape (`uIntro`).
+- Third round (Astra models, Neon performance audit): detached towers, hangars, cargo sheds and fuel farms with a site plan per family; wind in trees and windsocks; softer forest edges; switches for trees, buildings, wind and clouds. The owner wants to keep the switches.
+- Performance: `makeRoom` skips what does not move, open-sea tiles are not split (`finer`), noise without trilinear filter, two-ring tree crowns. RX 7900 XTX, 1600x900: 0.18-0.25 ms GPU per frame (original 0.13-0.19). Not tested on a weak GPU.
+- Fourth round, the ground (Astra's direction, built by Claude, refined by Astra): regional colours, field districts, rock, scree and snow by slope direction, scrub at forest edges, coasts and towns; all in `BAKE_FRAG`, so no cost per frame. The title screen bakes its old ground (`uIntro`). Trees and buildings fade out before the coarser tiles start (`uPropRange`).
+- Low preset: anti-aliasing and most effects off, coarser terrain (`ROUGH_TEXEL_PX`); keeps trees, buildings and dimming. About 20-30% less GPU time on an RX 7900 XTX.
+- Neon's larger ideas, not built: merge route shadows and airport models into fewer draw calls, status texture baked on the GPU (now 13 ms per country bought).

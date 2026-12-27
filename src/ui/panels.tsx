@@ -7,6 +7,7 @@ import type { Route } from '../sim/state';
 import { airportBars, Bar, BARS, destinationBars, Num, routeBars, SpecBar, type QueueRow, type Spec } from './Bar';
 import { useGame } from './ctx';
 import { Graph, SERIES } from './Graph';
+import { FX, fxOn, isQuality, setFx, setQuality, type FxId } from '../globe/world/fx';
 import { range } from './metrics';
 import { SortTable, type Col } from './dialogs';
 import { setSoundOn, soundOn } from './sound';
@@ -101,9 +102,10 @@ export function Notices() {
 }
 
 /** Layers button in the top left corner: opens the route colours, the map style and the sound. The legend stays visible next to it; `children` go below. */
-export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; aa: AaMode; setAa(m: AaMode): void; started: boolean; children?: ReactNode }) {
+export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view: MapView; setView(v: MapView): void; aa: AaMode; setAa(m: AaMode): void; onFx(): void; started: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [sound, setSound] = useState(soundOn);
+  const [, setFxCount] = useState(0);
   const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   return (
     <div className="mapmenu">
@@ -117,6 +119,10 @@ export function MapMenu(p: { mode: ColorMode; setMode(m: ColorMode): void; view:
             <div className="seg">{(['saturation', 'profit', 'demand'] as ColorMode[]).map(m => <button key={m} className={p.mode === m ? 'on' : ''} onClick={() => p.setMode(m)}>{cap(m)}</button>)}</div></>}
           <small>Map style</small>
           <div className="seg">{(['world', 'satellite'] as const).map(v => <button key={v} className={p.view === v ? 'on' : ''} onClick={() => p.setView(v)}>{v === 'world' ? '3D world' : 'Satellite'}</button>)}</div>
+          {p.view === 'world' && <><small>Quality</small>
+            <div className="seg">{([['low', 'Low', 'off'], ['high', 'High', 'msaa']] as const).map(([q, label, aa]) => <button key={q} className={isQuality(q) && p.aa === aa ? 'on' : ''} data-tip={q === 'low' ? 'For slow computers: effects and anti-aliasing off' : 'All effects and MSAA on'} onClick={() => { setQuality(q); setFxCount(n => n + 1); p.setAa(aa); p.onFx(); }}>{label}</button>)}</div>
+            <small>Effects</small>
+            <div className="seg fx">{(Object.keys(FX) as FxId[]).map(id => <button key={id} className={fxOn(id) ? 'on' : ''} aria-pressed={fxOn(id)} onClick={() => { setFx(id, !fxOn(id)); setFxCount(n => n + 1); p.onFx(); }}>{FX[id]}</button>)}</div></>}
           <small>Anti-aliasing</small>
           <div className="seg">{([['off', 'Off'], ['msaa', 'MSAA'], ['smaa', 'SMAA']] as const).map(([m, label]) => <button key={m} className={p.aa === m ? 'on' : ''} onClick={() => p.setAa(m)}>{label}</button>)}</div>
           <small>Sound</small>

@@ -12,6 +12,7 @@ import { HOLD_DAYS } from '../sim/systems/ops';
 import type { Airport, Country } from '../sim/types';
 import { arcColor, type ColorMode } from './colors';
 import { TileLayer } from './tiles';
+import { fxOn } from './world/fx';
 import type { WorldAssets } from './world/ground';
 import { airportModel } from './world/models';
 import { World } from './world/World';
@@ -64,8 +65,9 @@ const C_SEL = new THREE.Color('#ffd166'), C_UNLOCKED = new THREE.Color('#e8f8ff'
 // Map icons on a 24-unit grid, same shapes as the UI icons (ui/icons.tsx): control tower and top-down plane (nose up)
 const TOWER_PATH = 'M6 2.5h12l-2 6.5h-8z M9.6 9h4.8v11h-4.8z M5.5 19.5h13v3h-13z';
 const PLANE_PATH = 'M12 1.8c.9 0 1.5 1 1.5 2.2v5.3l8 4.6v2.1l-8-2.3v4.6l2.4 1.8v1.7L12 20.9l-3.9 1v-1.7l2.4-1.8v-4.6l-8 2.3V14l8-4.6V4c0-1.2.6-2.2 1.5-2.2z';
-const RING_R = 0.0062, RING_IN = 0.645; // countdown circle on the ground: outer radius in globe radii (40 km), inner one as a share of it
+const RING_R = 0.0064, RING_IN = 0.645; // countdown circle on the ground: outer radius in globe radii (41 km), inner one as a share of it
 const RING_COLORS = { soon: new THREE.Vector3(0.17, 0.89, 0.66), unconnected: new THREE.Vector3(0.3, 0.79, 0.94), over: new THREE.Vector3(1, 0.82, 0.25), drain: new THREE.Vector3(1, 0.1, 0.2) };
+const STATUS_W = 4096, STATUS_H = 2048;
 const OVERLAY_W = 2048, OVERLAY_H = 1024, ID_W = 2048, ID_H = 1024;
 const BORDER_TOL_SQ = 0.00018 ** 2; // Douglas-Peucker tolerance (~1.1 km) for crisp close-up borders
 const BORDER_COLS = 12, BORDER_ROWS = 6; // 72 spatial buckets so off-screen / far-side borders are tightly culled
@@ -125,6 +127,8 @@ export class Globe {
   private earth: THREE.Mesh;
   private overlayCtx: CanvasRenderingContext2D;
   private overlayTex: THREE.CanvasTexture;
+  private status: { map: OffscreenCanvas; tex: THREE.Texture } | null = null; // own countries, for the 3D world
+  private statusKey = '?';
   private borderBuckets: BorderBucket[] = [];
   private borderMat: THREE.LineBasicMaterial;
   private borderRuns: [number, number, number][][] = []; // per country: [bucketIdx, startVert, endVert][]
@@ -225,8 +229,13 @@ export class Globe {
     this.overlayTex = new THREE.CanvasTexture(oc);
     this.overlayTex.colorSpace = THREE.SRGBColorSpace;
     this.overlayTex.anisotropy = 1;
-    if (assets) this.world = new World(this.renderer, this.scene, assets, this.overlayTex, redraw); // colours the terrain itself with the overlay
-    else {
+    if (assets) {
+      const map = new OffscreenCanvas(STATUS_W, STATUS_H), tex = new THREE.CanvasTexture(map);
+      tex.format = THREE.RGFormat; // red: status, green: ownership only (including mipmaps)
+      tex.wrapS = THREE.RepeatWrapping;
+      this.status = { map, tex };
+      this.world = new World(this.renderer, this.scene, assets, this.overlayTex, tex, redraw); // colours the terrain itself with the overlay
+    } else {
       this.tiles = new TileLayer(this.scene, redraw);
       const overlay = new THREE.Mesh(new THREE.SphereGeometry(1.0015, 128, 64),
         new THREE.MeshBasicMaterial({ map: this.overlayTex, transparent: true, depthWrite: false }));
@@ -550,7 +559,7 @@ export class Globe {
     this.needsRender = this.viewDirty = true;
   };
 
-  private tracePath(ctx: CanvasRenderingContext2D, c: Country, w: number, h: number) {
+  private tracePath(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, c: Country, w: number, h: number) {
     ctx.beginPath();
     for (const ring of c.rings) {
       ring.forEach(([lon, lat], k) => {
@@ -560,6 +569,34 @@ export class Globe {
       ctx.closePath();
     }
   }
+
+  /** Paints which countries are the player's (white), in reach (dark grey) or locked (black). Everything is white before the start. */
+  private drawStatus(status: Map<string, string>, started: boolean) {
+    const { map, tex } = this.status!, ctx = map.getContext('2d')!;
+    ctx.fillStyle = started ? '#000' : '#fff';
+    ctx.fillRect(0, 0, STATUS_W, STATUS_H);
+    if (started) {
+      const paint = (s: string, color: string, edge: number) => {
+        ctx.fillStyle = ctx.strokeStyle = color; ctx.lineWidth = edge; ctx.lineJoin = 'round';
+        for (const c of this.countryList) if (status.get(c.cc) === s) { this.tracePath(ctx, c, STATUS_W, STATUS_H); ctx.fill('evenodd'); if (edge) ctx.stroke(); }
+      };
+      paint('owned', '#fff', 5); // over the coast, which is finer in the terrain than in the country shapes; neighbours cover the rest
+      paint('available', '#580000', 0);
+      paint('locked', '#000', 0);
+    }
+    tex.needsUpdate = true;
+    this.world!.setStatus((mask, w, h) => {
+      if (!started) mask.fillRect(0, 0, w, h);
+      else for (const c of this.countryList) if (status.get(c.cc) === 'owned') {
+        this.tracePath(mask, c, w, h);
+        mask.fill('evenodd'); mask.stroke();
+      }
+    });
+    this.viewDirty = true;
+  }
+
+  /** The switches in world/fx.ts changed. */
+  applyFx() { this.world?.applyFx(); this.overlayKey = ''; this.needsRender = this.viewDirty = true; }
 
   // ---------- state sync ----------
 
@@ -627,6 +664,9 @@ export class Globe {
     // Countries overlay, only redrawn when something changed
     if (status && okey !== this.overlayKey) {
       this.overlayKey = okey;
+      const skey = sim.started ? [...status.values()].join() : '';
+      if (this.world && this.statusKey !== skey) { this.statusKey = skey; this.drawStatus(status, sim.started); }
+      const dims = this.world && fxOn('locked'); // then the terrain shader shows what is locked
       const ctx = this.overlayCtx;
       ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H);
       const colorAttrs = this.borderBuckets.map(b => b.mesh.geometry.getAttribute('color') as THREE.BufferAttribute);
@@ -636,7 +676,7 @@ export class Globe {
         this.tracePath(ctx, c, OVERLAY_W, OVERLAY_H);
         ctx.fillStyle = c.cc === selCountry ? 'rgba(255,209,102,0.28)'
           : !sim.started ? 'rgba(0,0,0,0)'
-          : s === 'owned' ? 'rgba(76,201,240,0.16)' : s === 'available' ? 'rgba(255,209,102,0.10)' : 'rgba(0,8,20,0.32)';
+          : s === 'owned' ? (dims ? 'rgba(0,0,0,0)' : 'rgba(76,201,240,0.16)') : s === 'available' ? (dims ? 'rgba(255,209,102,0.05)' : 'rgba(255,209,102,0.10)') : dims ? 'rgba(0,0,0,0)' : 'rgba(0,8,20,0.32)';
         ctx.fill('evenodd');
         const selected = c.cc === selCountry;
         tint.setHex(selected ? 0xffd166 : s === 'owned' ? 0x8cdcff : 0xe6edf5);
@@ -713,6 +753,7 @@ export class Globe {
       if (arc.edge) this.scene.remove(arc.edge); // shares the geometry of the line
       if (arc.shadow) { this.scene.remove(arc.shadow); arc.shadow.geometry.dispose(); }
       arc.line.geometry.dispose(); arc.glow.geometry.dispose();
+      for (const l of [arc.line, arc.glow, arc.edge]) (l?.material as LineMaterial | undefined)?.dispose(); // the loops share these
       for (const l of arc.loops) { this.scene.remove(...l.lines); l.lines[0].geometry.dispose(); }
       this.arcs.delete(id);
     }
@@ -1000,10 +1041,10 @@ export class Globe {
   /** How close to airport i (px) a click selects it. */
   private pickRadius(i: number, near: number, reach: number) {
     const st = this.sim;
-    return (8 * near + (st?.unlocked.has(i) ? 14 : st?.ownedCountries.has(this.airports[i].cc) ? 10 : 7)) * reach;
+    return (9 * near + (st?.unlocked.has(i) ? 14 : st?.ownedCountries.has(this.airports[i].cc) ? 10 : 7)) * reach;
   }
   /** Distance (px) of the labels to the right of their airport. */
-  private labelShift() { const dist = this.rig.position.length(); return 8 + 32 * this.nearness(dist) * Math.max(1, this.modelScale(dist)); }
+  private labelShift() { const dist = this.rig.position.length(); return 8 + 33 * this.nearness(dist) * Math.max(1, this.modelScale(dist)); }
 
   private pickAirport(x: number, y: number): number {
     let best = -1, bd = Infinity;
@@ -1265,13 +1306,13 @@ export class Globe {
       for (const v of this.bubbles.values()) if (v.pos && v.moved !== now) v.fixed = true; // landed
     }
 
-    if (this.viewDirty && this.world) this.world.update(this.camera, this.h, dist);
+    if (this.viewDirty && this.world) this.world.update(this.camera, this.h, dist, this.introBlend);
     this.world?.setTime(now / 1000);
     const near = this.nearness(dist), size = this.modelScale(dist), grown = Math.max(1, size);
     // Planes shrink along with the airports but do not grow, so they do not cover the routes and airports
     this.world?.symbols.setView(this.airportMat.uniforms.scale.value, near * Math.min(1, size));
     this.world?.setPortSize(this.airportMat.uniforms.scale.value, near * size);
-    this.alertMat.uniforms.px.value = 54 + 90 * near * grown;
+    this.alertMat.uniforms.px.value = 54 + 94 * near * grown;
     this.alertMat.uniforms.t.value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : (now / 1000 / PULSE_S) % 1;
     this.airportMat.uniforms.show.value = this.planeMat.uniforms.show.value = 1 - near;
     if (this.viewDirty || this.airportModelsDirty) {
@@ -1292,7 +1333,7 @@ export class Globe {
           const v = this.airportVecs[e.i];
           _sphere.center.copy(v);
           if (v.dot(this.camera.position) > 0.94 && _frustum.intersectsSphere(_sphere)) {
-            models[e.step].add(v, this.headings[e.i], e.color, e.strength, grown);
+            this.world.symbols.airport(e.step).add(v, this.headings[e.i], e.color, e.strength, grown);
           }
         }
         models.forEach(m => m.flush());
