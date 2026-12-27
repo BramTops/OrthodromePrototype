@@ -1,7 +1,8 @@
 // Planes and airports as 3D models, sized in screen pixels (not to scale). Presentation only.
 import * as THREE from 'three';
-import { AIRPORT_PX, airportGeometry, planeModels } from './models';
-import { ROUTE_SHADOW_VERT, SHADOW_FRAG, SHADOW_VERT, SOFT_SHADOW_FRAG, SYMBOL_FRAG, SYMBOL_VERT } from './shaders';
+import { fxOn } from './fx';
+import { AIRPORT_PX, airportModelParts, planeModels } from './models';
+import { LIGHT_FRAG, LIGHT_VERT, PORT_SHADOW_VERT, SMOKE_FRAG, SMOKE_VERT, TRAIL_FRAG, TRAIL_VERT, ROUTE_SHADOW_VERT, SHADOW_FRAG, SHADOW_VERT, SOFT_SHADOW_FRAG, SYMBOL_FRAG, SYMBOL_VERT } from './shaders';
 
 const STRIDE = 11; // position 3, forward 3, tint 3, tint strength, size in px
 
@@ -51,25 +52,59 @@ class Batch {
 
 export class Symbols {
   readonly planes: Record<string, Batch>;
-  readonly airports: Batch[];
-  readonly footprints: { px: number; box: THREE.Box3 }[]; // per airport model
+  readonly airports: Batch[] = []; // per airport model, only those used so far
+  private footprints: { px: number; box: THREE.Box3 }[] = [];
+  private mats: Record<'solid' | 'port' | 'dark' | 'portShadow' | 'light' | 'portLight' | 'smoke' | 'trail', THREE.ShaderMaterial>;
   private group = new THREE.Group();
   private uniforms: Record<string, THREE.IUniform>;
   private routeMat: THREE.ShaderMaterial;
 
   constructor(scene: THREE.Scene, shared: Record<string, THREE.IUniform>) {
     this.uniforms = { ...shared, uFocal: { value: 1 }, uShow: { value: 1 } };
-    // Flagged transparent only to be drawn after the country borders and routes; depth still sorts the parts of each model
-    const solid = new THREE.ShaderMaterial({ vertexShader: SYMBOL_VERT, fragmentShader: SYMBOL_FRAG, uniforms: this.uniforms, transparent: true });
-    const dark = new THREE.ShaderMaterial({ vertexShader: SHADOW_VERT, fragmentShader: SHADOW_FRAG, uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const mat = (vertexShader: string, fragmentShader: string, o: THREE.ShaderMaterialParameters = {}) =>
+      new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms: this.uniforms, transparent: true, depthWrite: false, ...o });
+    this.mats = {
+      // Flagged transparent only to be drawn after the country borders and routes; depth still sorts the parts of each model
+      solid: mat(SYMBOL_VERT, SYMBOL_FRAG, { depthWrite: true }),
+      port: mat(SYMBOL_VERT, SYMBOL_FRAG, { depthWrite: true, defines: { AIRPORT: 1 } }),
+      dark: mat(SHADOW_VERT, SHADOW_FRAG, { side: THREE.DoubleSide }),
+      portShadow: mat(PORT_SHADOW_VERT, SHADOW_FRAG),
+      light: mat(LIGHT_VERT, LIGHT_FRAG, { blending: THREE.AdditiveBlending }),
+      portLight: mat(LIGHT_VERT, LIGHT_FRAG, { blending: THREE.AdditiveBlending, defines: { AIRPORT: 1 } }),
+      smoke: mat(SMOKE_VERT, SMOKE_FRAG),
+      trail: mat(TRAIL_VERT, TRAIL_FRAG, { side: THREE.DoubleSide }),
+    };
+    const { solid, dark, light, trail } = this.mats;
     this.planes = Object.fromEntries(Object.entries(planeModels()).map(([id, m]) =>
-      [id, new Batch([{ shape: m.shape, mat: solid, order: 4 }, { shape: m.shadow, mat: dark, order: 3.5 }], m.px)]));
+      [id, new Batch([{ shape: m.shape, mat: solid, order: 4 }, { shape: m.shadow, mat: dark, order: 3.5 }, { shape: m.trail, mat: trail, order: 3.9 }, { shape: m.lights, mat: light, order: 4.2 }], m.px)]));
     this.routeMat = new THREE.ShaderMaterial({ vertexShader: ROUTE_SHADOW_VERT, fragmentShader: SOFT_SHADOW_FRAG, uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    const shapes = AIRPORT_PX.map((_, i) => airportGeometry(i));
-    this.airports = AIRPORT_PX.map((px, i) => new Batch([{ shape: shapes[i], mat: solid, order: 3 }], px));
-    this.footprints = AIRPORT_PX.map((px, i) => { shapes[i].computeBoundingBox(); return { px, box: shapes[i].boundingBox! }; });
-    for (const b of [...Object.values(this.planes), ...this.airports]) this.group.add(...b.meshes);
+    for (const b of Object.values(this.planes)) this.group.add(...b.meshes);
     scene.add(this.group);
+  }
+
+  /** Airport model `step`, built when first needed. */
+  airport(step: number): Batch {
+    if (!this.airports[step]) {
+      const { shape, lights, smoke } = airportModelParts(step), { port, portShadow, portLight, smoke: puffs } = this.mats;
+      shape.computeBoundingBox();
+      this.footprints[step] = { px: AIRPORT_PX[step], box: shape.boundingBox! };
+      const batch = this.airports[step] = new Batch([{ shape, mat: port, order: 3 }, { shape, mat: portShadow, order: 3.1 },
+        ...(lights ? [{ shape: lights, mat: portLight, order: 3.2 }] : []), ...(smoke ? [{ shape: smoke, mat: puffs, order: 3.4 }] : [])], AIRPORT_PX[step]);
+      this.group.add(...batch.meshes);
+    }
+    return this.airports[step];
+  }
+  /** By the attributes of their geometry: with and without normals. */
+  get materials() {
+    const { solid, port, dark, portShadow, ...sprites } = this.mats;
+    return { solid: [solid, port, dark, portShadow], sprites: [...Object.values(sprites), this.routeMat] };
+  }
+  footprint(step: number) { this.airport(step); return this.footprints[step]; }
+
+  /** Reads the switches in fx.ts. Shadows of planes and routes always stay: they show where these are. */
+  applyFx() {
+    this.mats.portShadow.visible = fxOn('shadows'); this.mats.light.visible = this.mats.portLight.visible = fxOn('lights');
+    this.mats.smoke.visible = fxOn('smoke'); this.mats.trail.visible = fxOn('trails');
   }
 
   /** `focal`: pixels per unit at distance 1. `show`: 0 = hidden (far away, flat icons take over) to 1 = full size. */
@@ -99,6 +134,7 @@ export class Symbols {
 
   dispose() {
     this.routeMat.dispose();
-    this.group.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
+    for (const m of Object.values(this.mats)) m.dispose();
+    this.group.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
   }
 }

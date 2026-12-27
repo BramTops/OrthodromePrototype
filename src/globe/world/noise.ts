@@ -37,7 +37,7 @@ export function noiseVolume(): THREE.Data3DTexture {
   }
   const t = new THREE.Data3DTexture(data, N, N, N);
   t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
-  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapNearestFilter; t.magFilter = THREE.LinearFilter; // half the texels of a trilinear filter, looks the same here
   t.generateMipmaps = true; t.needsUpdate = true;
   return t;
 }
