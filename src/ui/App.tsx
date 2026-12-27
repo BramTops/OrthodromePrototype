@@ -87,15 +87,15 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
   };
 }
 
-interface Seen { airports: number; open: number; must: boolean; alarms: Map<number, 'over' | 'drain'> }
-/** Whether something happened since the last call that puts the game back to 1x: a new airport, an airport that starts to
- *  overflow or to cost reputation, or a country to pick. Plays the sound of the most important news. */
+interface Seen { airports: number; open: number; unconnected: number[]; must: boolean; alarms: Map<number, 'over' | 'drain'> }
+/** Whether something happened since the last call that puts the game back to 1x: an airport that is announced, opens, loses
+ *  its last connection, starts to overflow or to cost reputation, or a country to pick. Plays the sound of the most important news. */
 function needsAttention(sim: Sim, seen: Seen): boolean {
-  const airports = sim.unlocked.size + sim.upcoming.length, levels = sim.overflowing(); // opening an announced airport keeps the sum
-  let news = sim.mustExpand || airports > seen.airports;
+  const airports = sim.unlocked.size + sim.upcoming.length, levels = sim.overflowing(), unconnected = sim.unconnected(); // opening an announced airport keeps the sum
+  let news = sim.mustExpand || airports > seen.airports || sim.unlocked.size > seen.open || unconnected.some(i => !seen.unconnected.includes(i));
   let sound: SoundName | null = sim.mustExpand && !seen.must ? 'expand' : sim.unlocked.size > seen.open ? 'airport' : airports > seen.airports ? 'announce' : null;
   const first = !seen.airports; // a new or loaded game: nothing in it is news to hear
-  seen.airports = airports; seen.open = sim.unlocked.size; seen.must = sim.mustExpand;
+  seen.airports = airports; seen.open = sim.unlocked.size; seen.unconnected = unconnected; seen.must = sim.mustExpand;
   for (const [i, l] of levels) {
     const old = seen.alarms.get(i);
     if (old && (old === l || old === 'drain')) continue;
@@ -146,7 +146,8 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   const ready = view === 'satellite' || !!assets;
   const speedRef = useRef<number | null>(speed);
   speedRef.current = preview ? null : speed;
-  const seenEvents = useRef<Seen>({ airports: 0, open: 0, must: false, alarms: new Map() });
+  const seenEvents = useRef<Seen>({ airports: 0, open: 0, unconnected: [], must: false, alarms: new Map() });
+  const slowStart = useRef(false); // something needed attention while paused: the game resumes at 1x, whatever speed is picked
   const selected = useRef(sel);
   selected.current = sel;
   const connect = useRef<(a: number, b: number) => void>(() => {});
@@ -157,6 +158,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   const pick = useCallback((s: Selection) => { play('select'); setSel(s); }, []); // on the globe
   const fail = useCallback((text: string) => { play('error'); setToast(text); }, []);
   const changeSpeed = useCallback((s: number) => {
+    if (s && slowStart.current) { s = 1; slowStart.current = false; }
     if (s !== speedRef.current) play(s ? 'speed' : 'pause', s ? 1 + SPEEDS.indexOf(s) / 8 : 1); // faster sounds higher
     setSpeed(s);
   }, []);
@@ -211,7 +213,10 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
       }
       if (sim.started && speedRef.current !== null && sim.version !== checked) {
         checked = sim.version;
-        if (needsAttention(sim, seenEvents.current)) setSpeed(s => Math.min(s, 1)); // stays paused when paused
+        if (needsAttention(sim, seenEvents.current)) {
+          if (speedRef.current === 0) slowStart.current = true;
+          setSpeed(s => Math.min(s, 1)); // stays paused when paused
+        }
       }
       g.setClock(sim.day + acc * STEP_HOURS / 24);
       const refresh = sim.version !== seen && now - lastUi >= UI_REFRESH_MS;
