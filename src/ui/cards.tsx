@@ -6,6 +6,7 @@ import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
 import { airportGatesBar, airportPaxBar, Bar, destinationBars, levelTone, Num, planeBars, routeBars, SpecBar, type Spec } from './Bar';
 import type { Selection } from '../globe/Globe';
+import type { SoundName } from './sound';
 import { airportModel } from '../globe/world/models';
 import { AirportPreview } from './AirportPreview';
 import { useGame } from './ctx';
@@ -63,21 +64,34 @@ function Close() {
   return <button className="icon close" data-tip="Close (Esc)" aria-label="Close" onClick={() => select(null, false)}>✕</button>;
 }
 
-/** Button in the banner that opens the list of upgrades, left of the panel. */
-function Upgrades({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+type Buy = (name: string, fn: () => unknown, sound: SoundName) => void;
+
+/** Button in the banner that opens the list of upgrades, left of the panel. Buying one closes it. `children` draws the list, with the button `pressed` held down. */
+function Upgrades({ children }: { children: (buy: Buy, pressed?: string) => ReactNode }) {
+  const { act } = useGame();
+  const [open, show] = useState(false);
+  const [bought, setBought] = useState<ReactNode>(null); // the list as it was when buying: the button may be gone or show the next level already
+  const timer = useRef(0);
+  const setOpen = (v: boolean) => { clearTimeout(timer.current); timer.current = 0; setBought(null); show(v); };
+  const buy: Buy = (name, fn, sound) => {
+    if (timer.current) return; // one purchase each time it is opened
+    const list = children(buy, name);
+    if (!act(fn, sound)) return;
+    setBought(list);
+    timer.current = window.setTimeout(() => setOpen(false), 500); // outlasts the sound and a double click
+  };
   return <>
     <button className={'btn primary' + (open ? ' on' : '')} aria-expanded={open} onClick={() => setOpen(!open)}>Upgrades</button>
-    {open && <div className="upgrades pane">
+    {open && <div className={'upgrades pane' + (bought ? ' bought' : '')}>
       <div className="panel-head"><h3>Upgrades</h3><button className="icon" data-tip="Close" aria-label="Close" onClick={() => setOpen(false)}>✕</button></div>
-      {children}
+      {bought ?? children(buy)}
     </div>}
   </>;
 }
 
 /** Banner of an airport: its model. */
 function AirportHero({ i }: { i: number }) {
-  const { sim, act } = useGame();
+  const { sim } = useGame();
   const gates = sim.gates(i).total, gateCost = sim.gateCost(i), lvl = sim.capLevel.get(i) ?? 1, ext = sim.runwayExtension(i);
   const upgrades = [
     { name: 'Extra gate', from: gates, to: gates + 1, cost: gateCost, buy: () => sim.addGate(i),
@@ -90,14 +104,14 @@ function AirportHero({ i }: { i: number }) {
   return (
     <div className="hero">
       <AirportPreview step={airportModel(gates, i, sim.buildPhase(i))} />
-      {sim.unlocked.has(i) && <Upgrades>
+      {sim.unlocked.has(i) && <Upgrades>{(buy, pressed) => <>
         {upgrades.map(u => (
-          <button key={u.name} className="btn" disabled={sim.cash < u.cost} data-tip={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => act(u.buy, 'upgrade')}>
+          <button key={u.name} className={'btn' + (pressed === u.name ? ' on' : '')} disabled={sim.cash < u.cost} data-tip={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => buy(u.name, u.buy, 'upgrade')}>
             <b>{u.name} <span className="dim">{num(u.from)} → {num(u.to)}</span></b><b>{money(u.cost)}</b><small>{u.desc}</small>
           </button>
         ))}
         {!upgrades.length && <div className="empty">Fully upgraded</div>}
-      </Upgrades>}
+      </>}</Upgrades>}
     </div>
   );
 }
@@ -169,14 +183,14 @@ function RouteItem({ id }: { id: number }) {
 }
 
 /** Upgrade that adds a plane to the connection: the newest type that can fly here, or another one from the dropdown. */
-function BuyRow({ id }: { id: number }) {
-  const { sim, act } = useGame();
+function BuyRow({ id, buy, pressed }: { id: number; buy: Buy; pressed: boolean }) {
+  const { sim } = useGame();
   const [pick, setPick] = useState('');
   const r = sim.routes.find(x => x.id === id)!;
   const runway = sim.runway(r.a, r.b);
   const types = sim.unlockedTypes(), offers = types.map(t => ({ t, o: sim.offer(t, r.dist, runway) })).reverse();
   const { t, o } = offers.find(x => x.t.id === pick) ?? offers.find(x => typeof x.o !== 'string') ?? offers[0];
-  const why = sim.canBuyFor(t.id, id), included = typeof o === 'string' ? [] : o.upgrades;
+  const why = pressed ? null : sim.canBuyFor(t.id, id), included = typeof o === 'string' ? [] : o.upgrades;
   const upgrades = RESEARCH.filter(u => u.upgrade && sim.researched.has(u.id));
   return (
     <div className="plane">
@@ -187,7 +201,7 @@ function BuyRow({ id }: { id: number }) {
             {offers.map(x => <option key={x.t.id} value={x.t.id} disabled={typeof x.o === 'string'}>{x.t.name}{typeof x.o === 'string' ? ` · ${x.o}` : ''}</option>)}
           </select>
         </span>
-        <button className="btn small primary" disabled={!!why} data-tip={why ?? 'Adds this plane to the connection'} onClick={() => act(() => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
+        <button className={'btn small primary' + (pressed ? ' on' : '')} disabled={!!why} data-tip={why ?? 'Adds this plane to the connection'} onClick={() => buy('plane', () => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
       </div>
       <div className="card-bars">
         <Bar label="Seats" v={t.seats} of={Math.max(...types.map(x => x.seats))} fmt={num} title="Relative to your other plane types" />
@@ -252,7 +266,7 @@ function RouteHero({ r }: { r: Route }) {
           <g ref={planes}>{sim.planes.filter(p => p.route === r.id).map(p => <g key={p.id} data-id={p.id}><g transform="translate(-13.5 -13.5)"><PlaneIcon /></g></g>)}</g>
         </svg>
       </div>
-      <Upgrades><BuyRow id={r.id} /></Upgrades>
+      <Upgrades>{(buy, pressed) => <BuyRow id={r.id} buy={buy} pressed={!!pressed} />}</Upgrades>
     </div>
   );
 }

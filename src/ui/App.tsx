@@ -311,6 +311,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     if (typeof r === 'string') fail(r);
     else if (sound) play(sound);
     setVersion(v => v + 1);
+    return typeof r !== 'string';
   }, [sim]);
 
   connect.current = (a, b) => act(() => {

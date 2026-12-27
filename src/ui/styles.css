@@ -249,6 +249,8 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .upgrades { position: fixed; top: 10px; right: calc(var(--side) + 20px); width: 300px; padding-bottom: 8px; animation: upgrades-in 0.18s ease-out; }
 .upgrades > .btn { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: calc(100% - 16px); margin: 8px 8px 0; padding: 9px 12px; text-align: left; white-space: normal; }
 .upgrades > .btn small { grid-column: 1 / -1; color: var(--dim); }
+.upgrades .btn.on { background: rgba(76, 201, 240, 0.3); }
+.upgrades.bought > :not(.panel-head) { pointer-events: none; }
 .upgrades .plane { margin: 8px 8px 0; }
 .upgrades h4 { margin: 0 0 6px; }
 @keyframes upgrades-in { from { opacity: 0; transform: translateX(20px); } }
