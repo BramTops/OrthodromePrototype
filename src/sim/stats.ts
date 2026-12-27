@@ -1,6 +1,6 @@
 // Figures for the statistics screen, worked out from the measured journeys (SimState.journeys). Only people who arrived count.
-import { B } from './balance.ts';
-import { distance, fare, pairKey } from './rules.ts';
+import { AIRCRAFT, B } from './balance.ts';
+import { distance, fare, pairKey, roundTrips } from './rules.ts';
 import { Sim } from './sim.ts';
 
 export interface Path { path: number[]; rate: number }
@@ -31,15 +31,22 @@ export function journeys(sim: Sim): JourneyRow[] {
   return [...rows.values()];
 }
 
-/** `by` = travellers per day with 0, 1, 2 and 3 or more layovers; `layoverSeats` = share of the taken seats used by people with a layover. */
+// Fixed on purpose: with the player's own planes as the measure, researching a faster one would make the figure worse
+const TOP_SPEED = Math.max(...AIRCRAFT.map(t => t.speed));
+
+/** `vsDirect` = travel time compared with direct flights at TOP_SPEED without waiting; `by` = travellers per day per number of layovers (index), up to the most anybody has, at least 3; `layoverSeats` = share of the taken seats used by people with a layover. */
 export function overview(rows: JourneyRow[]) {
   const by = [0, 0, 0, 0];
-  let rate = 0, seats = 0, hours = 0;
+  let rate = 0, seats = 0, hours = 0, best = 0;
   for (const r of rows) {
-    rate += r.rate; seats += r.seats; hours += r.rate * r.hours;
-    for (const p of r.paths) by[Math.min(3, p.path.length - 2)] += p.rate;
+    rate += r.rate; seats += r.seats; hours += r.rate * r.hours; best += r.rate * 12 / roundTrips(TOP_SPEED, r.km);
+    for (const p of r.paths) {
+      const k = p.path.length - 2;
+      while (by.length <= k) by.push(0);
+      by[k] += p.rate;
+    }
   }
-  return { rate, by, direct: rate ? by[0] / rate : 0, layovers: rate ? seats / rate - 1 : 0, hours: rate ? hours / rate : 0, layoverSeats: seats ? 1 - by[0] / seats : 0 };
+  return { rate, by, vsDirect: rate ? hours / best : 0, direct: rate ? by[0] / rate : 0, layovers: rate ? seats / rate - 1 : 0, hours: rate ? hours / rate : 0, layoverSeats: seats ? 1 - by[0] / seats : 0 };
 }
 
 /** Pairs without a connection, by the seats per day a direct flight would free; without `all` only those a plane can fly now. `needed` = travellers per day that pay for

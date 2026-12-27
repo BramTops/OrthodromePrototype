@@ -140,7 +140,7 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 
 ## Statistics screen (2026-12-26)
 
-- Owner: a goal is to minimize layovers. Headline = share flying direct, shown next to connected airports (a tiny network scores 100%). No bonus in money or reputation: freed seats are the reward.
+- Owner (2026-12-27): the goal is a short travel time. Headline = travel time compared with a direct flight in the fastest plane of the game without waiting (fixed measure: distance hardly matters and research never makes it worse), shown next to connected airports (a tiny network easily scores well). Was: share flying direct. No bonus in money or reputation: freed seats are the reward.
 - Income per seat used instead of profit per journey: plane costs do not depend on load, so splitting them over journeys would be arbitrary.
 - Break-even of a missing direct flight = travellers whose fares pay for one plane. They already pay now, so it only adds income when the freed seats get filled.
 - Measured on arrival, so people still waiting or stranded are not in it. `simtest DE 500`: journeys take about 280 KB of a 1.25 MB save (rounded tuples, dropped 10 days after the last arrival).

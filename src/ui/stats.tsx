@@ -48,20 +48,21 @@ function Overview({ rows }: { rows: JourneyRow[] }) {
   if (!o.rate) return <div className="empty">Nobody has arrived yet. Come back once your planes have flown.</div>;
   return (
     <>
-      <p>Every traveller pays the same with or without layovers, but each layover takes up another seat. Fly them direct to free those seats.</p>
+      <p>Get people where they want to be as fast as you can: fewer layovers, shorter waits and faster planes. Everybody pays the same with or without layovers, but each layover takes up another seat.</p>
       <div className="kvs">
-        {kv('Travellers flying direct', pct(o.direct), 'Share of the people who arrived without changing planes (average of the last 5 days)', 'goal')}
-        {kv('Airports connected', `${sim.connected} / ${sim.unlocked.size}`, 'Open airports in your largest network. A small network easily flies everybody direct, so look at both')}
+        {kv('Travel time compared with direct', `${o.vsDirect.toFixed(1)}×`, 'Average time from appearing at the airport to arriving, compared with a direct flight in the fastest plane of the game without any waiting. Lower is better, 1× is perfect', 'goal')}
+        {kv('Average travel time', hours(o.hours), 'From appearing at the airport to arriving, waiting included')}
+        {kv('Travellers flying direct', pct(o.direct), 'Share of the people who arrived without changing planes (average of the last 5 days)')}
+        {kv('Airports connected', `${sim.connected} / ${sim.unlocked.size}`, 'Open airports in your largest network. A small network easily gets a good travel time, so look at both')}
         {kv('Layovers per traveller', o.layovers.toFixed(2), 'Average of everybody who arrived')}
         {kv('Seats used by layovers', pct(o.layoverSeats), 'Share of the occupied seats taken by people who change planes on the way')}
-        {kv('Average travel time', hours(o.hours), 'From appearing at the airport to arriving, waiting included')}
       </div>
       <div className="split">
-        {['Direct', '1 layover', '2 layovers', '3 or more'].flatMap((label, k) => [
+        {o.by.map((n, k) => [k ? `${k} layover${k > 1 ? 's' : ''}` : 'Direct', n] as const).flatMap(([label, n]) => [
           <span key={label}>{label}</span>,
-          <span key={`${label}b`} className="pbar"><i style={{ transform: `translateX(${o.by[k] / o.rate * 100 - 100}%)` }} /></span>,
-          <span key={`${label}p`} className="num">{pct(o.by[k] / o.rate)}</span>,
-          <span key={`${label}n`} className="num dim">{perDay(o.by[k])}/d</span>,
+          <span key={`${label}b`} className="pbar"><i style={{ transform: `translateX(${n / o.rate * 100 - 100}%)` }} /></span>,
+          <span key={`${label}p`} className="num">{pct(n / o.rate)}</span>,
+          <span key={`${label}n`} className="num dim">{perDay(n)}/d</span>,
         ])}
       </div>
     </>

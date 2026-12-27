@@ -328,7 +328,7 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .statistics .row-label { font-weight: 600; }
 .statistics .row-label small { width: fit-content; max-width: 100%; }
 .statistics .row-label small.alt:hover { color: #fff; text-decoration: underline; }
-.statistics .kvs { flex: none; grid-template-columns: 1.4fr repeat(4, 1fr); align-items: end; margin: 0; padding: 14px 16px; border-radius: 7px; background: var(--well); box-shadow: var(--sunk); }
+.statistics .kvs { flex: none; grid-template-columns: 1.4fr repeat(5, 1fr); align-items: end; margin: 0; padding: 14px 16px; border-radius: 7px; background: var(--well); box-shadow: var(--sunk); }
 .statistics .kv b { font-size: 20px; }
 .statistics .kv.goal b { font-size: 44px; line-height: 1.1; color: var(--text); }
 .statistics .split { display: grid; grid-template-columns: 90px 1fr 60px 90px; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 7px; background: var(--well); box-shadow: var(--sunk); }
