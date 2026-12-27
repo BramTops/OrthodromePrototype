@@ -242,7 +242,6 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .row.check { display: flex; align-items: center; gap: 8px; }
 .row.check .row-main { flex: 1; }
 
-.airport-preview { display: block; width: 100%; max-height: 28vh; object-fit: contain; }
 .hero { position: relative; background: radial-gradient(ellipse, #385461, #1a303f 75%); box-shadow: var(--sunk); }
 .hero > .btn { position: absolute; left: 10px; bottom: 10px; background: #1d5470; }
 .hero > .btn:hover, .hero > .btn.on { background: #26698b; }
@@ -257,10 +256,9 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 @keyframes upgrades-in { from { opacity: 0; transform: translateX(20px); } }
 @media (prefers-reduced-motion: reduce) { .upgrades { animation: none; } }
 @media (max-width: 700px) { .upgrades { top: 60px; right: 20px; } } /* no room beside the panel: over it */
-/* As high as the banner of an airport (canvas of 860 x 440, at most 28vh) */
-.route-hero { position: relative; width: min(100%, 28vh * 860 / 440); margin: 0 auto; aspect-ratio: 860 / 440; }
-.route-hero > * { position: absolute; inset: 0; width: 100%; height: 100%; }
-.route-hero path { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; stroke-dasharray: 5 5; }
+.scene { position: relative; width: min(100%, 28vh * 860 / 440); margin: 0 auto; aspect-ratio: 860 / 440; }
+.scene > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scene path { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 2; stroke-dasharray: 5 5; }
 .detail { gap: 10px; overflow-y: auto; border-radius: 10px; box-shadow: var(--drop); } /* its own shadow: it clips those of the cards */
 .detail > .glass { flex: none; overflow: clip; } /* clip, not hidden: keeps the sticky title working */
 .item { padding: 10px 14px; }

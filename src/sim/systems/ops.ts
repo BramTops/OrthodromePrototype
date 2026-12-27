@@ -10,7 +10,7 @@ import { gateAt, goal, hasGate, holdShare, operates, origin, planeStats, roundTr
 import type { SystemDef } from '../scheduler.ts';
 import type { Env, Measured, Plane, PlaneOp } from '../state.ts';
 
-const GROUND_DAYS = B.boardingH / 24, BOARD_DAYS = GROUND_DAYS / 2, DEBOARD_DAYS = GROUND_DAYS - BOARD_DAYS;
+export const GROUND_DAYS = B.boardingH / 24, BOARD_DAYS = GROUND_DAYS / 2, DEBOARD_DAYS = GROUND_DAYS - BOARD_DAYS;
 export const HOLD_DAYS = B.holdH / 24;
 const MOVING = 0.75; // share of both halves in which people move: the full load stays visible just after landing and before take-off
 /** Share of the people still on board of a deboarding plane. */

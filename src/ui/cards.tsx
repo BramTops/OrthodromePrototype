@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
-import { distance } from '../sim/rules';
+import { distance, goal, hasGate, holdShare } from '../sim/rules';
 import { Sim } from '../sim/sim';
 import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
@@ -8,8 +8,7 @@ import { airportGatesBar, airportPaxBar, Bar, destinationBars, levelTone, Num, p
 import type { Selection } from '../globe/Globe';
 import type { SoundName } from './sound';
 import { airportModel } from '../globe/world/models';
-import { AirportPreview } from './AirportPreview';
-import { RouteScene } from './RouteScene';
+import { AirportScene, RouteScene, type NearbyPlane } from './Scenes';
 import { useGame } from './ctx';
 import { airportsDelta } from './dialogs';
 import { BuildDirect, perDay } from './stats';
@@ -90,9 +89,23 @@ function Upgrades({ children }: { children: (buy: Buy, pressed?: string) => Reac
   </>;
 }
 
-/** Banner of an airport: its model. */
+const NEARBY_KM = 200; // planes come into view this far from the airport
+
+/** Banner of an airport: its model with the planes that are there or close by. */
 function AirportHero({ i }: { i: number }) {
-  const { sim } = useGame();
+  const { sim, planeAt } = useGame();
+  const nearby = () => {
+    const routes = new Map(sim.routes.filter(r => r.a === i || r.b === i).map(r => [r.id, r])), since = (id: number) => sim.state.planeOps.get(id)!.since!;
+    return sim.planes.flatMap((p): NearbyPlane[] => {
+      const r = routes.get(p.route), o = r && sim.state.planeOps.get(p.id), spot = o && planeAt(o, r.dist);
+      if (!spot) return [];
+      const view = Math.min(0.9, Math.max(NEARBY_KM / r.dist, holdShare(r.dist) * 1.5)), far = Math.abs(spot.at - (r.a === i ? 0 : 1)) / view, arriving = goal(o) === i;
+      if (far > 1) return [];
+      const east = ((sim.airports[r.a === i ? r.b : r.a].lon - sim.airports[i].lon + 540) % 360) >= 180;
+      const loop = arriving ? spot.loop : undefined, fix = holdShare(r.dist) / view;
+      return [{ id: p.id, type: p.type, side: east ? 1 : -1, arriving, far, fix, loop, gate: spot.gate, hold: loop !== undefined || (arriving && !o.cleared && far > fix && !hasGate(sim.world, sim.state, i, o)) }];
+    }).sort((x, y) => (x.loop === undefined ? Infinity : since(x.id)) - (y.loop === undefined ? Infinity : since(y.id)) || 0); // the first in line keeps the lowest place
+  };
   const gates = sim.gates(i).total, gateCost = sim.gateCost(i), lvl = sim.capLevel.get(i) ?? 1, ext = sim.runwayExtension(i);
   const upgrades = [
     { name: 'Extra gate', from: gates, to: gates + 1, cost: gateCost, buy: () => sim.addGate(i),
@@ -104,7 +117,7 @@ function AirportHero({ i }: { i: number }) {
   ].flatMap(u => (u.cost === null ? [] : [{ ...u, cost: u.cost }]));
   return (
     <div className="hero">
-      <AirportPreview step={airportModel(gates, i, sim.buildPhase(i))} />
+      <AirportScene step={airportModel(gates, i, sim.buildPhase(i))} gates={gates} nearby={nearby} />
       {sim.unlocked.has(i) && <Upgrades>{(buy, pressed) => <>
         {upgrades.map(u => (
           <button key={u.name} className={'btn' + (pressed === u.name ? ' on' : '')} disabled={sim.cash < u.cost} data-tip={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => buy(u.name, u.buy, 'upgrade')}>
@@ -254,7 +267,7 @@ function PlaneTrack({ p }: { p: Plane }) {
     const o = sim.state.planeOps.get(p.id), at = o && planeAt(o, r.dist)?.at;
     if (!o || at === undefined || !mark.current) return;
     mark.current.style.left = `${at * 100}%`;
-    const ground = at === 0 || at === 1; // as in RouteScene
+    const ground = at === 0 || at === 1; // as in Scenes.tsx
     mark.current.toggleAttribute('data-ground', ground);
     mark.current.style.transform = `translate(-50%, -50%) rotate(${ground ? 0 : o.dir ? -90 : 90}deg)`;
   });

@@ -8,7 +8,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { hasGate, holdShare, goal } from '../sim/rules';
 import type { Sim } from '../sim/sim';
 import type { PlaneOp } from '../sim/state';
-import { HOLD_DAYS } from '../sim/systems/ops';
+import { GROUND_DAYS, HOLD_DAYS } from '../sim/systems/ops';
 import type { Airport, Country } from '../sim/types';
 import { arcColor, type ColorMode } from './colors';
 import { TileLayer } from './tiles';
@@ -1190,11 +1190,12 @@ export class Globe {
     return { hold, along: Math.min(1, Math.max(0, 1 - left / (hold ? HOLD_DAYS : op.dur))) };
   }
 
-  /** Where a plane is now on its connection, 0 (airport a) to 1 (airport b), as drawn on the globe. A holding plane is at its holding point, `loop` (0..1) along its round. */
-  planeAt(op: PlaneOp, km: number): { at: number; loop?: number } {
-    const at = this.whereIs(this.sim!, op, km, Math.max(0, this.clock - this.sim!.day));
+  /** Where a plane is now on its connection, 0 (airport a) to 1 (airport b), as drawn on the globe. A holding plane is at its holding point, `loop` (0..1) along its round. `gate` = how far along its stop: first half deboarding, second half boarding. */
+  planeAt(op: PlaneOp, km: number): { at: number; loop?: number; gate?: number } {
+    const ahead = Math.max(0, this.clock - this.sim!.day), at = this.whereIs(this.sim!, op, km, ahead);
     const along = at ? (at.hold ? 1 - holdShare(km) : at.along) : op.mode === 'deboard' || op.mode === 'board' ? 0 : 1;
-    return { at: op.dir ? 1 - along : along, loop: at?.hold ? at.along : undefined };
+    return { at: op.dir ? 1 - along : along, loop: at?.hold ? at.along : undefined,
+      gate: at ? undefined : Math.min(1, (op.mode === 'board' ? 1 : op.mode === 'deboard' ? 0.5 : 0) + (ahead - op.left) / GROUND_DAYS) };
   }
 
   private intro = false;
