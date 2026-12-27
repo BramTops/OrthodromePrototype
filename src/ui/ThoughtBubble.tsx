@@ -16,7 +16,6 @@ export function ThoughtBubble({ thoughts, leave, remove, running }: ReturnType<t
           <b>{ends.map(i => sim.airports[i].iata).join(' – ')}</b> {t.text}
         </button>
         <button className="icon" data-tip="Dismiss" aria-label="Dismiss thought" onClick={() => leave(t.id)}><TrashIcon /></button>
-        <i /><i />
       </div>
     );
   });
