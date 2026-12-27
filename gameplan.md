@@ -41,6 +41,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Depth | Credible, few levers: real geography, range, speed, operating cost. No loans, staff or stock screens |
 | Failing | Only sustained queue overflow drains reputation. At zero the run ends |
 | Score | Number of open airports connected to the main network (the largest connected group) by operational routes |
+| Winning | For now: 80% of the airports of the run open, then still alive 7 days later (owner, 2026-12-27). Only the bots check it, the game does not show it yet. Opening everything at once does not work: it ends the run in about 4 days |
 | Run length | 1-2 hours, all eras. Other lengths become selectable game modes later (conflict: section 11 pacing is 1x = 1 game hour per 4 real seconds, max 60x. One real hour is then ~38 game days at 1x or ~6 game years at 60x, while a Sparrow pays back in ~4 game weeks. A 1-2 hour run through all eras needs pacing, balance or era triggers re-tuned; decide after playtesting) |
 | Run end | The player decides; medals depend on how early each target is reached |
 | Money | One cash balance, no financial sheets |
@@ -57,7 +58,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Numbers | Aircraft seat counts are real; demand, money and fleet size are balanced around them to stay small and readable (not real-world totals) |
 | Era | 1950s to future; eras advance by player progress, not by calendar |
 | Aircraft progression | A research tree, paid with money, unlocks types and upgrades; upgrades apply per plane or fleet-wide |
-| Era trigger | Researching a key technology (e.g. the jet engine) starts the next era |
+| Era trigger | None: an era is only a label. Faster planes raise demand where they fly, whatever their type (owner, 2026-12-27) |
 | Ageing | None: old planes are only outclassed |
 | Cargo | Out for now; passengers only |
 | World | Realistic Earth; real airports at their real locations (major + regional, about 1,000-1,500). Each run uses a seeded subset: not all airports exist in every run |
@@ -319,7 +320,7 @@ Answer two questions: is routing travellers fun, and does the interface work? No
 - Travel time factor: best direct time / actual time.
 - Travellers take the fastest path (+3 h per transfer). Full queues turn the rest away, which costs reputation.
 - Demand in use eases towards this target (about 95% within a game day), so a new or improved route ramps up.
-- Growth: +0.5% per month.
+- Growth: `B.market`, +7% after 90 days, +23% after a year.
 
 ### Income and costs
 
@@ -332,26 +333,22 @@ Answer two questions: is routing travellers fun, and does the interface work? No
 
 ### Aircraft
 
-| Type | Seats | Speed | Range | Runway | Cost/km | Price | Unlock |
-|---|---|---|---|---|---|---|---|
-| Sparrow 20 | 21 | 280 km/h | 1,500 km | 900 m | $1.45 | $120K | Start |
-| Heron 28 | 32 | 330 km/h | 2,400 km | 1,200 m | $2.1 | $250K | $300K |
-| Albatross 60 | 60 | 480 km/h | 5,500 km | 1,800 m | $4.0 | $900K | $1.5M, after Heron |
-| Arrow 100 (jet) | 110 | 850 km/h | 7,000 km | 2,500 m | $7.2 | $3M | with jet engine |
+Current numbers: `AIRCRAFT` in `src/sim/balance.ts`. Seven propeller planes (Sparrow, Heron, Pelican, Albatross, Kestrel, Condor, Swift) and one jet (Arrow).
 
-Planes stay on their connection and sell for 50%. A new plane includes Extra tanks (+10% price) when the distance needs them.
+Planes stay on their connection and sell for 50%. A new plane includes Extra tanks when the distance needs them.
 
-### Research
+### Tech tree
 
-| Research | Cost | Effect |
-|---|---|---|
-| Cabin layout | $400K | +25% seats |
-| Engine tuning | $500K | +15% speed |
-| Extra tanks | $600K | +25% range |
-| Efficiency | $800K | -10% operating cost |
-| Jet engine (needs Albatross + 2 upgrades) | $8M | Starts jet age: Arrow 100, demand x2.5 |
+Current numbers: `RESEARCH` in `src/sim/balance.ts`. Rules (owner, 2026-12-27):
 
-Applying an upgrade costs 10% of the plane price per plane, one by one or fleet-wide.
+- The player decides how to expand: there are almost always several useful options, none of them obvious. Steps are small, sometimes substantial, never a shock.
+- Key technologies need several others, from other fields too.
+- Every upgrade (planes, gates, queues, runways) has to be researched first.
+- A technology unlocks something, or raises demand everywhere together with a small operational benefit. Marketing only raises demand: profitable, but too much of it overloads the network.
+- No era effects. "Jet age" is only a label. Demand follows the average speed of the planes at an airport, the market (grows by itself) and research, all with a delay of about 30 days.
+- Ignoring research or choosing badly makes the game much harder.
+- The screen shows only what can be researched now, the researched technologies that led there and a preview one step further. At every step there are several choices, some smart, others less so.
+- Technologies are real ones with their year (ILS, GPS, crew resource management), translated to existing game mechanics.
 
 ### Unlocking and airports
 

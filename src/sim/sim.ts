@@ -1,7 +1,7 @@
 // Sim facade: static world, queries and player commands. The simulation itself runs as scheduled systems
 // (systems/) over one plain-data state (state.ts); see gameplan.md §7 "Simulation architecture".
 // No rendering or DOM code here. tick(dtDays) advances a fraction of a day; rates are per day.
-import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance.ts';
+import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type AirportUpgrade, type Perk, type UpgradeId } from './balance.ts';
 import * as R from './rules.ts';
 import { Scheduler } from './scheduler.ts';
 import { createState, type Env, type Plane, type PlaneStats, type Queue, type Route, type SimState, type World } from './state.ts';
@@ -52,8 +52,6 @@ export class Sim {
   set cash(v: number) { this.state.cash = v; } // debug/scripts
   get reputation() { return this.state.reputation; }
   set reputation(v: number) { this.state.reputation = v; this.changed('market'); } // debug/scripts
-  get era() { return this.state.era; }
-  set era(v: number) { this.state.era = v; this.changed('market'); } // debug/scripts
   get researched() { return this.state.researched; }
   get ownedCountries() { return this.state.ownedCountries; }
   /** Open airports. */
@@ -76,7 +74,6 @@ export class Sim {
   // ---------- static helpers ----------
 
   static fare = R.fare;
-  static roundTrips = R.roundTrips;
   static type = R.aircraftType;
 
   // ---------- queries ----------
@@ -98,6 +95,30 @@ export class Sim {
     return one(a, b) + one(b, a);
   }
 
+  /** Speed of the planes at airport i as travellers know it, and the demand multiplier it gives. */
+  airSpeed(i: number) { const speed = R.airSpeed(this.state, i); return { speed, demand: R.speedDemand(speed) }; }
+
+  /** Expected change of demand over the next days at the airports that are open now (0.1 = +10%), and what causes it: the
+   *  market, and what still has to build up at new airports, from research and from faster planes. */
+  forecast(days: number) {
+    const s = this.state, speeds = R.planeSpeeds(s), known = R.market(s.day) * R.researchDemand(s), left = 1 - Math.exp(-days / B.demandEaseDays);
+    let now = 0, later = 0, soon = 0, full = 0;
+    for (const i of this.unlocked) {
+      const w = R.pull(this.airports[i]), v = R.airSpeed(s, i);
+      soon += w * R.ramp(s, i); full += w * R.ramp(s, i, days);
+      now += w * R.speedDemand(v); later += w * R.speedDemand(v + ((speeds.get(i) ?? B.baseSpeed) - v) * left);
+    }
+    const market = R.market(s.day + days) / R.market(s.day) - 1, research = (known / s.appeal - 1) * left, planes = now ? later / now - 1 : 0, airports = soon ? full / soon - 1 : 0;
+    return { market, research, planes, airports, total: (1 + market) * (1 + research) * (1 + planes) * (1 + airports) - 1 };
+  }
+  /** Multiplier of research for one thing, see rules.perk. */
+  perk(p: Perk): number { return R.perk(this.state, p); }
+  price(t: AircraftType): number { return t.price * this.perk('planePrice'); }
+  /** Price of an upgrade as a share of the plane's. */
+  get retrofitShare() { return B.upgradeApplyFactor * this.perk('retrofit'); }
+  /** Round trips per day with the ground time of now. */
+  roundTrips(speed: number, km: number): number { return R.roundTrips(speed, km, R.turnaround(this.state)); }
+
   unlockedTypes(): AircraftType[] { return R.unlockedTypes(this.state); }
   planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneStats { return R.planeStats(p); }
   /** Best range among unlocked types, counting researched range upgrades. */
@@ -115,10 +136,19 @@ export class Sim {
     return { total, used, taken, landing: count(landing), holding: count(holding), short: short && route !== undefined && !routes.has(route) };
   }
   /** Price of one more gate, null at the maximum. */
-  gateCost(i: number): number | null { return B.gateCost[R.gates(this.world, this.state, i) - 1] ?? null; }
+  gateCost(i: number): number | null { const c = B.gateCost[R.gates(this.world, this.state, i) - 1]; return c ? c * this.perk('gatePrice') : null; }
+  /** Name of the technology without which airport i cannot get the next gate, queue level or longer runway. */
+  airportLock(i: number, kind: AirportUpgrade): string | undefined {
+    const next = kind === 'gates' ? R.gates(this.world, this.state, i) + 1 : kind === 'queue' ? (this.capLevel.get(i) ?? 1) + 1 : this.runwayExtension(i)?.type.runway ?? 0;
+    return R.missingTech(this.state, kind, next)?.name;
+  }
   /** Soft cap of each queue at airport i. */
   queueSoft(i: number): number { return R.queueSoft(this.world, this.state, i); }
-  queueLevel(q: Queue) { return R.queueLevel(q, this.queueSoft(q.at)); }
+  /** The same one queue level up. */
+  queueSoftNext(i: number): number { return R.queueSoftAt(this.world, this.state, i, (this.capLevel.get(i) ?? 1) + 1); }
+  /** Days a queue may overflow before it costs reputation. */
+  get graceDays() { return R.graceDays(this.state); }
+  queueLevel(q: Queue) { return R.queueLevel(this.state, q, this.queueSoft(q.at)); }
   /** Outgoing connections of airport i: the queue at i towards `to`, and how many people a day join it. */
   outgoing(i: number) {
     return this.routes.filter(r => r.a === i || r.b === i).map(r => {
@@ -168,7 +198,7 @@ export class Sim {
     if (kind === 'unconnected') return Math.min(1, Math.max(0, ...here.map(q => q.pax.length)) / this.queueSoft(i));
     const active = here.filter(q => this.queueLevel(q) === kind);
     // A queue around its limit drops below it with every departure: its notification stays a while, so the circle does too
-    return R.overflowShare(Math.max(0, ...(active.length ? active : here).map(q => q.over)), kind);
+    return R.overflowShare(this.state, Math.max(0, ...(active.length ? active : here).map(q => q.over)), kind);
   }
   /** Change of the score when a and b get connected (an announced airport counts as open). */
   previewConnect(a: number, b: number): number {
@@ -194,7 +224,7 @@ export class Sim {
     const p = this.planes.find(x => x.id === id), op = this.state.planeOps.get(id);
     const r = p && this.routes.find(x => x.id === p.route);
     if (!p || !r || !op) return { load: 0, revenue: 0, cost: 0, profit: 0 };
-    const s = R.planeStats(p), cost = R.roundTrips(s.speed, r.dist) * 2 * r.dist * s.costPerKm;
+    const s = R.planeStats(p), cost = this.roundTrips(s.speed, r.dist) * 2 * r.dist * s.costPerKm * this.perk('cost');
     return { load: op.load, revenue: op.revenue, cost, profit: op.revenue - cost };
   }
   /** Measured profit per day (ticket income from departures minus operating cost). */
@@ -203,7 +233,7 @@ export class Sim {
   countryPrice(cc: string): number {
     return this.mustExpand ? 0 : Math.max(B.countryPriceMin, Math.round(B.countryPriceK * Math.sqrt(this.countries.get(cc)?.pop ?? 0.1) / 1000) * 1000);
   }
-  routeCost(km: number): number { return Math.round((B.routeBase + B.routePerKm * km) / 1000) * 1000; }
+  routeCost(km: number): number { return Math.round((B.routeBase + B.routePerKm * km) * this.perk('routePrice') / 1000) * 1000; }
 
   /** 'available' = its main airport can be served by an unlocked aircraft from an open airport. */
   countryStatus(cc: string): CountryStatus {
@@ -248,7 +278,7 @@ export class Sim {
   /** Extending the runway of airport i to what the next aircraft type needs, null when every type can land. */
   runwayExtension(i: number): { type: AircraftType; cost: number } | null {
     const type = AIRCRAFT.find(t => t.runway > this.runway(i)); // sorted by runway need
-    return type ? { type, cost: (type.runway - this.runway(i)) * B.runwayPerM } : null;
+    return type ? { type, cost: (type.runway - this.runway(i)) * B.runwayPerM * this.perk('runwayPrice') } : null;
   }
   /** What a new plane for this distance costs: it comes with the extra tanks when it needs them and they are researched
    *  (planes belong to a connection, so they cannot be upgraded before they are put on it). A string says why not. */
@@ -256,7 +286,7 @@ export class Sim {
     const tanks: UpgradeId[] = t.range < km && this.researched.has('tanks') ? ['tanks'] : [];
     if (this.planeStats({ type: t.id, upgrades: tanks }).range < km) return 'Out of range';
     if (t.runway > runway) return 'Runway too short';
-    return { type: t, upgrades: tanks, price: t.price * (1 + tanks.length * B.upgradeApplyFactor) };
+    return { type: t, upgrades: tanks, price: this.price(t) + tanks.length * this.upgradeCost({ type: t.id }) };
   }
   /** Cost of a new connection with its first plane: the cheapest unlocked one that can fly it. */
   connectionCost(km: number, runway = Infinity) {
@@ -288,9 +318,8 @@ export class Sim {
     const r = RESEARCH.find(x => x.id === id);
     if (!r) return 'Not found';
     if (this.researched.has(id)) return 'Done';
-    if (r.requires.some(q => !this.researched.has(q))) return 'Needs ' + r.requires.map(q => RESEARCH.find(x => x.id === q)!.name).join(', ');
-    const ups = RESEARCH.filter(x => x.upgrade && this.researched.has(x.id)).length;
-    if (r.requiresUpgrades && ups < r.requiresUpgrades) return `Needs ${r.requiresUpgrades} upgrades`;
+    const missing = r.requires.filter(q => !this.researched.has(q));
+    if (missing.length) return 'Needs ' + missing.map(q => RESEARCH.find(x => x.id === q)!.name).join(', ');
     if (this.cash < r.cost) return 'Not enough cash';
     return null;
   }
@@ -337,19 +366,19 @@ export class Sim {
   }
   upgradeAirport(i: number): Result {
     const lvl = this.capLevel.get(i) ?? 1;
-    if (!this.unlocked.has(i) || lvl >= 3) return 'Not possible';
+    if (!this.unlocked.has(i) || lvl >= 3 || this.airportLock(i, 'queue')) return 'Not possible';
     const e = this.spend(B.capUpgrade[lvl - 1]); if (e) return e;
     this.state.capLevel.set(i, lvl + 1); this.changed(); return null;
   }
   addGate(i: number): Result {
     const cost = this.gateCost(i);
-    if (!this.unlocked.has(i) || cost === null) return 'Not possible';
+    if (!this.unlocked.has(i) || cost === null || this.airportLock(i, 'gates')) return 'Not possible';
     const e = this.spend(cost); if (e) return e;
     this.state.gates.set(i, R.gates(this.world, this.state, i) + 1); this.changed(); return null;
   }
   extendRunway(i: number): Result {
     const x = this.runwayExtension(i);
-    if (!this.unlocked.has(i) || !x) return 'Not possible';
+    if (!this.unlocked.has(i) || !x || this.airportLock(i, 'runway')) return 'Not possible';
     const e = this.spend(x.cost); if (e) return e;
     this.state.runways.set(i, x.type.runway); this.changed(); return null;
   }
@@ -363,7 +392,7 @@ export class Sim {
     this.addPlane(c.plane!, r);
     return r.id;
   }
-  sellValue(p: Plane): number { return Sim.type(p.type).price * B.sellFactor; }
+  sellValue(p: Plane): number { return this.price(Sim.type(p.type)) * B.sellFactor; }
   /** Closes the connection and sells its planes. */
   closeRoute(id: number): Result {
     const r = this.routes.find(x => x.id === id); if (!r) return 'Not found';
@@ -398,7 +427,9 @@ export class Sim {
   replacement(p: Plane): Offer | null {
     const r = this.routes.find(x => x.id === p.route)!, types = this.unlockedTypes();
     const o = types.slice(types.findIndex(t => t.id === p.type) + 1).map(t => this.offer(t, r.dist, this.runway(r.a, r.b))).filter(x => typeof x !== 'string')[0];
-    return o ? { ...o, price: o.price - this.sellValue(p) } : null;
+    if (!o) return null;
+    const keep = p.upgrades.filter(u => !o.upgrades.includes(u)); // fitted to the new plane too, so it never has fewer seats or less speed
+    return { ...o, upgrades: [...o.upgrades, ...keep], price: o.price + keep.length * this.upgradeCost({ type: o.type.id }) - this.sellValue(p) };
   }
   /** Why each unlocked type above the plane's own cannot fly its connection, for when there is no replacement. Empty = it is the newest type. */
   replacementBlocks(p: Plane): string[] {
@@ -424,10 +455,9 @@ export class Sim {
     const c = this.researchCheck(id); if (c) return c;
     const r = RESEARCH.find(x => x.id === id)!;
     this.state.cash -= r.cost; this.state.researched.add(id);
-    if (r.era) this.state.era = Math.max(this.state.era, r.era);
-    this.changed('market'); return null;
+    this.changed('market', 'fleet'); return null;
   }
-  upgradeCost(p: { type: string }): number { return Sim.type(p.type).price * B.upgradeApplyFactor; }
+  upgradeCost(p: { type: string }): number { return this.price(Sim.type(p.type)) * this.retrofitShare; }
   applyUpgrade(planeId: number, u: UpgradeId): Result {
     const p = this.planes.find(x => x.id === planeId); if (!p) return 'Not found';
     if (!this.researched.has(u)) return 'Not researched';

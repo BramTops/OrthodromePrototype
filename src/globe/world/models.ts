@@ -129,19 +129,20 @@ function propliner(o: { len: number; r: number; accent: string; engines: number[
   return k.build();
 }
 
-function jetliner(): THREE.BufferGeometry {
-  const k = new Kit(), r = 0.05, accent = '#d8482f';
-  k.body([[0.52, 0.004, -0.012], [0.5, 0.022, -0.01], [0.45, 0.042, -0.004], [0.38, r, 0], [-0.2, r, 0], [-0.38, 0.034, 0.012], [-0.52, 0.006, 0.028]], WHITE);
-  k.body([[0.4, 0.044, -0.011], [-0.2, 0.044, -0.011], [-0.36, 0.026, 0.004]], METAL); // bare belly
+/** `engines`: [x, z] on the right wing, `big`: size of the engines. */
+function jetliner({ r = 0.05, accent = '#d8482f', engines = [[0.18, 0.1], [0.33, -0.01]], big = 1 } = {}): THREE.BufferGeometry {
+  const k = new Kit();
+  k.body([[0.52, 0.004, -0.012], [0.5, 0.022, -0.01], [0.45, 0.042, -0.004], [0.38, r, 0], [-0.2, r, 0], [-0.38, r * 0.68, 0.012], [-0.52, 0.006, 0.028]], WHITE);
+  k.body([[0.4, r * 0.88, -0.011], [-0.2, r * 0.88, -0.011], [-0.36, r * 0.52, 0.004]], METAL); // bare belly
   for (const s of [1, -1]) k.box(0.005, 0.016, 0.66, s * r * 0.98, 0.002, 0.06, accent);
   for (const s of [1, -1]) k.box(0.005, 0.01, 0.56, s * r * 0.94, 0.02, 0.06, GLASS);
   k.box(0.056, 0.016, 0.03, 0, 0.02, 0.435, GLASS);
   k.slab([[0, 0.17], [0.05, 0.14], [0.5, -0.2], [0.5, -0.245], [0.2, -0.1], [0, -0.09]], -0.026, 0.016, METAL, 0.1);
   k.slab([[0, -0.36], [0.18, -0.5], [0.18, -0.535], [0, -0.48]], 0.024, 0.01, METAL, 0.08);
   k.fin([[-0.33, 0.035], [-0.46, 0.2], [-0.53, 0.2], [-0.49, 0.03]], 0, 0.013, accent);
-  for (const [x, z] of [[0.18, 0.1], [0.33, -0.01]]) for (const s of [1, -1]) {
-    k.body([[z, 0.016, 0], [z - 0.01, 0.022, 0], [z - 0.08, 0.022, 0], [z - 0.12, 0.011, 0]], METAL, [s * x, -0.045 + x * 0.1], 10);
-    k.add(new THREE.CircleGeometry(0.017, 10).translate(s * x, -0.045 + x * 0.1, z + 0.001), DARK);
+  for (const [x, z] of engines) for (const s of [1, -1]) {
+    k.body([[z, 0.016 * big, 0], [z - 0.01, 0.022 * big, 0], [z - 0.08, 0.022 * big, 0], [z - 0.12, 0.011 * big, 0]], METAL, [s * x, -0.045 + x * 0.1], 10);
+    k.add(new THREE.CircleGeometry(0.017 * big, 10).translate(s * x, -0.045 + x * 0.1, z + 0.001), DARK);
     k.box(0.008, 0.025, 0.07, s * x, -0.04 + x * 0.1, z - 0.06, METAL);
   }
   return k.build();
@@ -152,12 +153,21 @@ const propShadow = (len: number, r: number) => {
   return shadow([[0, f], [r, f - 0.12], [r, 0.12], [0.485, 0.03], [0.5, 0], [0.485, -0.03], [r, -0.08], [r * 0.6, b + 0.12], [0.17, b + 0.08], [0.17, b + 0.02], [0, b]]);
 };
 
-/** One model per aircraft type in balance.ts: 1950s twin, bigger twin, four-engined long-hauler with three tails, first jet. */
+/** Swept wings; `r` = half width of the body. */
+const jetShadow = (r: number) => shadow([[0, 0.52], [r, 0.4], [r, 0.14], [0.5, -0.2], [0.5, -0.245], [0.2, -0.1], [r, -0.1], [0.03, -0.38], [0.18, -0.5], [0.18, -0.535], [0, -0.52]]);
+
+/** One model per aircraft type in balance.ts: 1950s twins, four-engined long-haulers (one with three tails), turboprops with a white body, jets. */
 export const planeModels = (): Record<string, PlaneModel> => ({
   sparrow: { px: 40, shadow: propShadow(0.68, 0.062), lights: planeLights(0.012, 0, 0.32, -0.36, 0.06), trail: trail([0.17], -0.02, -0.06, 1.1, 0.022), shape: propliner({ len: 0.68, r: 0.062, accent: '#c8553d', engines: [0.17], tails: 1, nose: 0.85, body: METAL }) },
   heron: { px: 45, shadow: propShadow(0.82, 0.06), lights: planeLights(0.012, 0, 0.38, -0.44, 0.06), trail: trail([0.17], -0.02, -0.06, 1.4, 0.023), shape: propliner({ len: 0.82, r: 0.06, accent: '#2f7fb5', engines: [0.17], tails: 1, nose: 0.72, body: METAL }) },
+  pelican: { px: 48, shadow: propShadow(0.8, 0.066), lights: planeLights(0.012, 0, 0.37, -0.43, 0.066), trail: trail([0.17], -0.02, -0.06, 1.6, 0.024), shape: propliner({ len: 0.8, r: 0.066, accent: '#2f9e8f', engines: [0.17], tails: 1, nose: 0.8, body: METAL }) },
   albatross: { px: 54, shadow: propShadow(0.96, 0.055), lights: planeLights(0.016, 0, 0.44, -0.51, 0.055), trail: trail([0.15, 0.29], -0.015, -0.06, 1.8, 0.021), shape: propliner({ len: 0.96, r: 0.055, accent: '#d59a2b', engines: [0.15, 0.29], tails: 3, nose: 0.66, body: METAL }) },
-  arrow: { px: 56, lights: planeLights(0.024, -0.22, 0.52, -0.52, 0.05), trail: trail([0.18, 0.33], -0.02, -0.08, 3.0, 0.026), shadow: shadow([[0, 0.52], [0.05, 0.4], [0.05, 0.14], [0.5, -0.2], [0.5, -0.245], [0.2, -0.1], [0.05, -0.1], [0.03, -0.38], [0.18, -0.5], [0.18, -0.535], [0, -0.52]]), shape: jetliner() },
+  kestrel: { px: 52, shadow: propShadow(0.86, 0.062), lights: planeLights(0.016, 0, 0.4, -0.46, 0.062), trail: trail([0.15, 0.29], -0.015, -0.06, 2.0, 0.021), shape: propliner({ len: 0.86, r: 0.062, accent: '#7a4fb0', engines: [0.15, 0.29], tails: 1, nose: 0.78, body: WHITE }) },
+  condor: { px: 58, shadow: propShadow(1.06, 0.056), lights: planeLights(0.016, 0, 0.49, -0.57, 0.056), trail: trail([0.15, 0.29], -0.015, -0.06, 2.1, 0.022), shape: propliner({ len: 1.06, r: 0.056, accent: '#b8323f', engines: [0.15, 0.29], tails: 1, nose: 0.7, body: METAL }) },
+  swift: { px: 57, shadow: propShadow(1, 0.06), lights: planeLights(0.016, 0, 0.46, -0.54, 0.06), trail: trail([0.15, 0.29], -0.015, -0.06, 2.4, 0.023), shape: propliner({ len: 1, r: 0.06, accent: '#1f6fd0', engines: [0.15, 0.29], tails: 1, nose: 0.75, body: WHITE }) },
+  arrow: { px: 56, lights: planeLights(0.024, -0.22, 0.52, -0.52, 0.05), trail: trail([0.18, 0.33], -0.02, -0.08, 3.0, 0.026), shadow: jetShadow(0.05), shape: jetliner() },
+  dart: { px: 55, lights: planeLights(0.024, -0.22, 0.52, -0.52, 0.056), trail: trail([0.19], -0.02, -0.08, 3.0, 0.026), shadow: jetShadow(0.056), shape: jetliner({ r: 0.056, accent: '#1f9fc4', engines: [[0.19, 0.11]], big: 1.35 }) },
+  titan: { px: 70, lights: planeLights(0.024, -0.22, 0.52, -0.52, 0.07), trail: trail([0.2], -0.02, -0.08, 3.0, 0.026), shadow: jetShadow(0.07), shape: jetliner({ r: 0.07, accent: '#27408f', engines: [[0.2, 0.13]], big: 1.8 }) },
 });
 
 // Pavement and paint are flat, with small depth offsets so crossings stay legible.

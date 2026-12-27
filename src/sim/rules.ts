@@ -1,5 +1,5 @@
 // Pure game rules shared by the Sim facade and the systems. No state of their own.
-import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type UpgradeId } from './balance.ts';
+import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type AirportUpgrade, type Perk, type UpgradeId } from './balance.ts';
 import type { PlaneOp, PlaneStats, Queue, Route, SimState, World } from './state.ts';
 import type { Airport } from './types.ts';
 
@@ -10,13 +10,50 @@ export function distance(w: World, a: number, b: number): number { return w.dist
 /** How strongly an airport's catchment generates and attracts passengers. */
 export function pull(a: Airport): number { return Math.pow(a.pop + B.popFloor, B.demandPopExp); }
 /** 0..1: demand builds up after an airport opens, both outbound and inbound. */
-export function ramp(s: SimState, i: number): number {
-  return Math.min(1, B.rampStart + (1 - B.rampStart) * Math.max(0, s.day - (s.opened.get(i) ?? s.day)) / B.rampDays);
+export function ramp(s: SimState, i: number, ahead = 0): number {
+  return Math.min(1, B.rampStart + (1 - B.rampStart) * Math.max(0, s.day + ahead - (s.opened.get(i) ?? s.day)) / B.rampDays);
 }
 /** Passengers/day an airport generates once its demand has built up. */
 export function spawnRate(w: World, s: SimState, i: number): number {
-  return B.spawnK * pull(w.airports[i]) * Math.pow(1 + B.growthPerMonth, s.day / 30) * B.eraSpawn[s.era - 1];
+  return B.spawnK * pull(w.airports[i]) * s.appeal * speedDemand(airSpeed(s, i));
 }
+/** Speed of the planes at airport i as travellers know it. */
+export function airSpeed(s: SimState, i: number): number { return s.airSpeed.get(i) ?? B.baseSpeed; }
+/** Demand multiplier of planes that fly this fast. */
+export function speedDemand(speed: number): number { return Math.pow(speed / B.baseSpeed, B.speedExp); }
+/** Average speed of the planes operating at each airport. Every plane counts the same, so swapping one for a faster one always raises it. */
+export function planeSpeeds(s: SimState): Map<number, number> {
+  const planes = new Map(s.planes.map(p => [p.id, p])), sum = new Map<number, [speed: number, n: number]>();
+  for (const r of s.routes) if (operates(s, r)) for (const id of r.planes) for (const i of [r.a, r.b]) {
+    const x = sum.get(i) ?? [0, 0];
+    sum.set(i, [x[0] + planeStats(planes.get(id)!).speed, x[1] + 1]);
+  }
+  return new Map([...sum].map(([i, [v, n]]) => [i, v / n]));
+}
+/** Demand multiplier of everything researched. */
+export function researchDemand(s: SimState): number { return RESEARCH.reduce((t, r) => t + (s.researched.has(r.id) ? r.demand ?? 0 : 0), 1); }
+/** Demand multiplier of the market on a day. */
+export function market(day: number): number { const [rise, days, slope] = B.market; return 1 + rise * (1 - Math.exp(-day / days)) + slope * day; }
+
+const perks = new WeakMap<Set<string>, { n: number; by: Partial<Record<Perk, number>> }>(); // asked for every queue and plane every tick
+/** Multiplier that research gives for one thing. */
+export function perk(s: SimState, p: Perk): number {
+  let c = perks.get(s.researched);
+  if (c?.n !== s.researched.size) { // research is never lost
+    perks.set(s.researched, c = { n: s.researched.size, by: {} });
+    for (const r of RESEARCH) if (s.researched.has(r.id)) for (const [k, v] of Object.entries(r.perks ?? {}) as [Perk, number][]) c.by[k] = (c.by[k] ?? 1) * v;
+  }
+  return c.by[p] ?? 1;
+}
+/** The technology still needed to improve an airport up to `value`; undefined when it is possible now. */
+export function missingTech(s: SimState, kind: AirportUpgrade, value: number) {
+  const able = RESEARCH.filter(r => (r.opens?.[kind] ?? 0) >= value);
+  return able.some(r => s.researched.has(r.id)) ? undefined : able.sort((x, y) => x.opens![kind]! - y.opens![kind]!)[0];
+}
+/** Hours a plane stands at a gate. */
+export function turnaround(s: SimState): number { return B.boardingH * perk(s, 'turnaround'); }
+/** Days a queue may overflow before it costs reputation. */
+export function graceDays(s: SimState): number { return B.overflowGraceDays * perk(s, 'grace'); }
 /** Passengers/day that really appeared at `from` for `to` lately (measured; fades between passengers). */
 export function appearing(w: World, s: SimState, from: number, to: number): number {
   const m = s.appeared.get(from * w.airports.length + to);
@@ -25,11 +62,12 @@ export function appearing(w: World, s: SimState, from: number, to: number): numb
 /** How often `to` is picked as a destination from `from`, relative to other destinations. */
 export function pickWeight(w: World, s: SimState, from: number, to: number): number {
   const d = distance(w, from, to);
-  return pull(w.airports[to]) / (1 + d / B.decayKm[s.era - 1]) * Math.min(1, d / B.shortHaulKm);
+  return pull(w.airports[to]) / (1 + d / (B.decayKm * airSpeed(s, from) / B.baseSpeed)) * Math.min(1, d / B.shortHaulKm);
 }
 export function fare(km: number): number { return B.fareBase + B.farePerKm * km; }
-export function roundTrips(speed: number, km: number): number {
-  return B.flyingHoursPerDay / (2 * (km / speed + B.boardingH));
+/** Per day; `ground` = hours per stop. */
+export function roundTrips(speed: number, km: number, ground = B.boardingH): number {
+  return B.flyingHoursPerDay / (2 * (km / speed + ground));
 }
 export function aircraftType(id: string): AircraftType { return AIRCRAFT.find(t => t.id === id)!; }
 
@@ -77,15 +115,20 @@ export function hasGate(w: World, s: SimState, i: number, op: PlaneOp): boolean 
 }
 /** Share of a leg left at the holding pattern. */
 export function holdShare(km: number): number { return Math.min(B.holdMaxShare, B.holdKm / km); }
-export function queueSoft(w: World, s: SimState, i: number): number { return B.queueSoft[size(w, i)][(s.capLevel.get(i) ?? 1) - 1]; }
+export function queueSoft(w: World, s: SimState, i: number): number { return queueSoftAt(w, s, i, s.capLevel.get(i) ?? 1); }
+/** The same at queue level `level`. */
+export function queueSoftAt(w: World, s: SimState, i: number, level: number): number { return Math.round(B.queueSoft[size(w, i)][level - 1] * perk(s, 'queue')); }
 
 /** Some unlocked aircraft can fly a-b: range (with researched tanks) and both runways. */
 export function canServe(w: World, s: SimState, types: AircraftType[], tanks: boolean, a: number, b: number): boolean {
   const d = distance(w, a, b), len = Math.min(runway(w, s, a), runway(w, s, b));
   return types.some(t => t.range * (tanks ? UPGRADE_EFFECT.tanks.range! : 1) >= d && t.runway <= len);
 }
+const types = new WeakMap<Set<string>, { n: number; list: AircraftType[] }>(); // as `perks`
 export function unlockedTypes(s: SimState): AircraftType[] {
-  return AIRCRAFT.filter(t => t.id === 'sparrow' || RESEARCH.some(r => r.unlocksType === t.id && s.researched.has(r.id)));
+  let c = types.get(s.researched);
+  if (c?.n !== s.researched.size) types.set(s.researched, c = { n: s.researched.size, list: AIRCRAFT.filter(t => t.id === 'sparrow' || RESEARCH.some(r => r.unlocksType === t.id && s.researched.has(r.id))) });
+  return c.list;
 }
 /** Airports of these countries that are neither open nor announced and that an unlocked aircraft can reach from an open one.
  *  The first airport of a country is always its main one. */
@@ -101,12 +144,12 @@ export function eligibleCountries(w: World, s: SimState): Set<string> {
 }
 
 /** 'over' = above its soft cap, 'drain' = for so long that it costs reputation. */
-export function queueLevel(q: Queue, soft: number): 'ok' | 'over' | 'drain' {
-  return q.pax.length <= soft ? 'ok' : q.over < B.overflowGraceDays ? 'over' : 'drain';
+export function queueLevel(s: SimState, q: Queue, soft: number): 'ok' | 'over' | 'drain' {
+  return q.pax.length <= soft ? 'ok' : q.over < graceDays(s) ? 'over' : 'drain';
 }
 /** How far an overflow clock is towards costing reputation ('over'), or from there towards the full loss speed ('drain'), 0..1. */
-export function overflowShare(over: number, level: 'over' | 'drain'): number {
-  return Math.max(0, Math.min(1, level === 'over' ? over / B.overflowGraceDays : (over - B.overflowGraceDays) / B.repRampDays));
+export function overflowShare(s: SimState, over: number, level: 'over' | 'drain'): number {
+  return Math.max(0, Math.min(1, level === 'over' ? over / graceDays(s) : (over - graceDays(s)) / B.repRampDays));
 }
 /** Every queue, including the people waiting without a connection. */
 export function allQueues(s: SimState): Queue[] { return [...s.queues.values(), ...s.unrouted.values()]; }

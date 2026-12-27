@@ -18,7 +18,7 @@ export const worldGrowth: SystemDef<Env> = {
     s.upcoming = s.upcoming.filter(x => x.day > s.day);
 
     const queues = allQueues(s);
-    const bad = queues.filter(x => queueLevel(x, queueSoft(world, s, x.at)) === 'drain').length;
+    const bad = queues.filter(x => queueLevel(s, x, queueSoft(world, s, x.at)) === 'drain').length;
     const pressure = Math.min(1, bad / Math.max(1, queues.length) / B.pressureShare);
     const [fast, slow] = B.previewEvery;
     s.growth = Math.min(1, s.growth + ctx.dt / (fast + (slow - fast) * pressure));

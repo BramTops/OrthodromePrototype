@@ -1,7 +1,9 @@
 // A run as text and back. The save holds its own airports, because the state refers to them by index: a changed
 // airports.json or pickAirports never breaks a save.
+import { RESEARCH } from './balance.ts';
+import { missingTech } from './rules.ts';
 import { Sim } from './sim.ts';
-import type { SimState } from './state.ts';
+import type { PlaneOp, Queue, SimState } from './state.ts';
 import type { Airport, WorldData } from './types.ts';
 
 /** `savedAt` (ms) is missing in older saves. */
@@ -15,6 +17,19 @@ const MIGRATIONS: ((save: any) => void)[] = [
   ({ state: s }) => { // rates are averaged twice: start the first average at the shown value
     for (const m of [s.measured, ...s.routeOps.values()]) { m.newPax = m.pax; m.newRevenue = m.revenue; }
     for (const op of s.planeOps.values()) op.newRevenue = op.revenue;
+  },
+  ({ state: s }) => { // the tech tree replaced eras: what was researched brings everything it needs now. Demand goes on from where it was
+    for (const id of ['stands', 'waiting', 'concrete']) s.researched.add(id); // airport upgrades needed no research
+    for (const [kind, built] of [['gates', s.gates], ['queue', s.capLevel], ['runway', s.runways]] as const) for (const v of built.values()) { // what was built brings the technology that opens it
+      const tech = missingTech(s, kind, v); if (tech) s.researched.add(tech.id);
+    }
+    for (const id of s.researched) for (const q of RESEARCH.find(r => r.id === id)?.requires ?? []) s.researched.add(q); // a Set also visits what is added on the way
+    s.appeal = 1.005 ** (s.day / 30) * (s.era === 2 ? 2.5 : 1);
+    delete s.era;
+    // Room to get used to the new balance (owner): one in four travellers stays, waiting and on board
+    const thin = (x: Queue | PlaneOp) => { const n = x.pax.length; x.pax = x.pax.filter((_, k) => k % 4 === 0); s.spawned -= n - x.pax.length; };
+    for (const q of [...s.queues.values(), ...s.unrouted.values()]) thin(q);
+    for (const op of s.planeOps.values()) { const n = op.pax.length; thin(op); if (n) op.load *= op.pax.length / n; }
   },
 ];
 const VERSION = MIGRATIONS.length + 1;

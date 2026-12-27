@@ -1,16 +1,22 @@
 // Demand: how fast each open airport generates passengers and where they want to go; and the passengers themselves.
-import { appearing, fare, distance, pickWeight, ramp, random, spawnRate } from '../rules.ts';
+import { airSpeed, appearing, fare, distance, market, pickWeight, planeSpeeds, ramp, random, researchDemand, spawnRate } from '../rules.ts';
 import { B } from '../balance.ts';
 import { join } from '../passengers.ts';
 import type { SystemDef } from '../scheduler.ts';
 import type { Env, Spawn } from '../state.ts';
 
-/** Spawn speed and destination weights. Between openings only growth and the build-up of new airports move them. */
+/** Spawn speed and destination weights. They follow the market, new airports, the speed of the planes and research, all gradually. */
 export const demand: SystemDef<Env> = {
   id: 'demand',
   on: ['openings', 'market'],
   every: 0.5,
   run({ world, state: s }, ctx) {
+    const ease = 1 - Math.exp(-ctx.dt / B.demandEaseDays), speeds = planeSpeeds(s);
+    s.appeal += (market(s.day) * researchDemand(s) - s.appeal) * ease;
+    for (const i of s.unlocked) {
+      const now = airSpeed(s, i);
+      s.airSpeed.set(i, now + ((speeds.get(i) ?? B.baseSpeed) - now) * ease);
+    }
     const open = [...s.unlocked], build = new Map(open.map(i => [i, ramp(s, i)]));
     s.spawn = new Map(open.map((i): [number, Spawn] => {
       const dest: number[] = [], cum: number[] = [];

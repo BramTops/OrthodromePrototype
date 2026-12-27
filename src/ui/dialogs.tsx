@@ -5,14 +5,15 @@ import { money, num } from '../sim/types';
 import { Bar } from './Bar';
 import { useGame } from './ctx';
 import { TrashIcon } from './icons';
+import { TechTree } from './TechTree';
 import { MAX_SAVES, type SavedRun } from './saves';
 import { cleanName, fetchScores, getPlayerName, MAX_NAME_LEN, publicId, setPlayerName, type ScoreEntry } from './scores';
 import { play } from './sound';
 
-export function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide }: { title: ReactNode; children: ReactNode; onClose(): void; wide?: boolean | 'tree' }) {
   return (
     <div className="modal-bg" onMouseDown={e => { if (e.target === e.currentTarget) { play('close'); onClose(); } }}>
-      <div className={'modal glass' + (wide ? ' wide' : '')}>
+      <div className={'modal glass' + (wide === 'tree' ? ' tree' : wide ? ' wide' : '')}>
         <div className="card-head"><h2>{title}</h2><button className="icon close" onClick={onClose}>✕</button></div>
         {children}
       </div>
@@ -67,26 +68,11 @@ export const costParts = (c: { route: number; plane: Offer | null }) => [
 
 export function ResearchDialog() {
   const { sim, act, setDialog } = useGame();
-  const node = (id: string) => {
-    const r = RESEARCH.find(x => x.id === id)!, why = sim.researchCheck(id), done = sim.researched.has(id);
-    return (
-      <div key={id} className={'rnode' + (done ? ' done' : '')}>
-        <b>{r.name}</b>
-        <small>{r.desc}</small>
-        {done ? <span className="good">Researched</span>
-          : <button className="btn small primary" disabled={!!why} data-tip={why ?? ''} onClick={() => act(() => sim.research(id), 'research')}>{why && why !== 'Not enough cash' ? why : `Research · ${money(r.cost)}`}</button>}
-      </div>
-    );
-  };
   const ups = RESEARCH.filter(r => r.upgrade);
   return (
-    <Modal wide title="Research" onClose={() => setDialog(null)}>
-      <div className="rtree">
-        <div className="rcol"><h4>Aircraft</h4><div className="rnode done"><b>Sparrow 20</b><small>21 seats, 1,500 km. Available from the start.</small></div>{node('heron')}{node('albatross')}</div>
-        <div className="rcol"><h4>Upgrades</h4>{ups.map(u => node(u.id))}</div>
-        <div className="rcol"><h4>Next era</h4>{node('jet')}</div>
-      </div>
-      <h4>Apply researched upgrades fleet-wide <span className="dim">{Math.round(B.upgradeApplyFactor * 100)}% of the plane price per plane</span></h4>
+    <Modal wide="tree" title="Research" onClose={() => setDialog(null)}>
+      <TechTree />
+      <h4>Apply researched upgrades fleet-wide <span className="dim">{+(sim.retrofitShare * 100).toFixed(1)}% of the plane price per plane</span></h4>
       <div className="actions">
         {ups.filter(u => sim.researched.has(u.id)).map(u => {
           const todo = sim.planes.filter(p => !p.upgrades.includes(u.upgrade!));
@@ -104,23 +90,23 @@ export function ResearchDialog() {
 const seatKm = (t: { costPerKm: number; seats: number }) => t.costPerKm / t.seats; // rated per seat: per km would punish big planes
 
 /** Lower is better: the cheapest unlocked type fills the bar. */
-const CostBar = ({ v, ut }: { v: number; ut: AircraftType[] }) =>
-  <Bar v={Math.min(...ut.map(seatKm))} of={v} fmt={() => `$${v.toFixed(3)}`} title="Per seat-km; the cheapest of your types is 100%" />;
+const CostBar = ({ v, ut, cost }: { v: number; ut: AircraftType[]; cost: number }) =>
+  <Bar v={Math.min(...ut.map(seatKm))} of={v} fmt={() => `$${(cost * v).toFixed(3)}`} title="Per seat-km; the cheapest of your types is 100%" />;
 
 function AircraftTypes() {
   const { sim } = useGame();
-  const ut = sim.unlockedTypes();
+  const ut = sim.unlockedTypes(), cost = sim.perk('cost');
   return (
-    <>
-      <h4>Aircraft types</h4>
+    <details>
+      <summary>Aircraft types</summary>
       <div className="table-wrap types"><table><thead><tr><th>Type</th><th className="num">Seats</th><th className="num">Speed</th><th className="num">Range</th><th className="num">Runway</th><th className="num">Cost / seat-km</th><th className="num">Price</th></tr></thead>
         <tbody>{AIRCRAFT.map(t => (
           <tr key={t.id} className={ut.includes(t) ? '' : 'dim'}><td>{t.name}</td>
             {([['seats', `${t.seats}`], ['speed', `${t.speed} km/h`], ['range', `${num(t.range)} km`]] as const).map(([k, s]) => <td key={k} className="num">{ut.includes(t) ? <Bar v={t[k]} of={Math.max(...ut.map(x => x[k]))} fmt={() => s} /> : s}</td>)}
             <td className="num">{num(t.runway)} m</td>
-            <td className="num">{ut.includes(t) ? <CostBar v={seatKm(t)} ut={ut} /> : `$${seatKm(t).toFixed(3)}`}</td><td className="num">{money(t.price)}</td></tr>
+            <td className="num">{ut.includes(t) ? <CostBar v={seatKm(t)} ut={ut} cost={cost} /> : `$${(cost * seatKm(t)).toFixed(3)}`}</td><td className="num">{money(sim.price(t))}</td></tr>
         ))}</tbody></table></div>
-    </>
+    </details>
   );
 }
 

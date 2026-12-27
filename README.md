@@ -26,7 +26,7 @@ npm run dev        # open the printed URL
 - Sound: effects are synthesized in the browser (`ui/sound.ts`), no audio files. The map options switch them on or off (stored in the browser).
 - Keys: Space pause, 1-6 = 1×/2×/5×/10×/30×/60×, Esc closes the dialog, then the selection, then the open list. Pacing: 1× = 1 game hour per 4 real seconds (a ~150 km Sparrow round trip takes ~15 s). Faster speeds fall back to 1× when an airport is announced, opens, loses its last connection, or starts to overflow or to cost reputation.
 - Camera: selecting a route/airport/country frames it between the panels; nothing selected frames all unlocked airports.
-- `npm run simtest -- DE 500`: headless bot for balance probing that also checks that no passenger gets lost (`careless` = ignores overflowing queues, `spawnK=40` = try a balance value, `survey 150 DE,FR` = one line per country, `check` = plane economics); ends with the per-system timing report.
+- `npm run simtest -- DE 500`: headless bot for balance probing that also checks that no passenger gets lost (`bot=1`..`5` = how sensible it plays, see `scripts/bots.ts`; `world=80` = only the 80 nearest airports, so that a win takes minutes; `seed=2`; `order=heron,stands,...` or `order=none` = what it researches, `spawnK=40` = try a balance value, `survey 150 DE,FR` = one line per country, `check` = plane economics); stops at a win (80% of the airports open and still alive 7 days later) and ends with the per-system timing report.
 - Browser console: `sim.state`, `sim.scheduler.report()`, `sim.scheduler.logs('routing')`.
 - `npm run build`: type-check + production build.
 
@@ -44,6 +44,7 @@ npm run dev        # open the printed URL
 | `src/globe/` | Three.js globe, arcs, planes, picking; `tiles.ts` = satellite images |
 | `src/globe/world/` | Drawn 3D world: `World.ts` terrain levels of detail, trees, buildings; `shaders.ts` all colours, water, clouds, air; `models.ts` plane and airport models, `Symbols.ts` draws them; `fx.ts` effect switches |
 | `src/ui/` | React panels, cards and dialogs |
+| `src/ui/TechTree.tsx`, `techArt.tsx` | The drawn tech tree (data: `RESEARCH` in `balance.ts`) and its pictograms |
 | `src/ui/sound.ts` | Sound effects: their notes, playback, and the default sound of every control |
 | `src/ui/saves.ts` | The saved runs in the browser's storage |
 | `scripts/build_data.py` | Converts raw data into `public/data/` |

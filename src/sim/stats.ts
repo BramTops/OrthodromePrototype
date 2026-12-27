@@ -57,7 +57,7 @@ export function missingDirect(sim: Sim, rows: JourneyRow[], all: boolean, max: n
     const { plane, cost, reason } = sim.routeCheck(r.a, r.b);
     if (!plane) return { ...r, cost, reason, needed: null };
     const s = sim.planeStats({ type: plane.type.id, upgrades: plane.upgrades });
-    return { ...r, cost, reason, needed: Sim.roundTrips(s.speed, r.km) * 2 * r.km * s.costPerKm / fare(r.km) };
+    return { ...r, cost, reason, needed: sim.roundTrips(s.speed, r.km) * 2 * r.km * s.costPerKm * sim.perk('cost') / fare(r.km) };
   });
 }
 

@@ -59,7 +59,6 @@ export interface SimState {
   started: boolean;
   day: number;
   cash: number; // also written by the ledger system
-  era: number;
   researched: Set<string>;
   ownedCountries: Set<string>;
   unlocked: Set<number>; // open airports; also written by worldGrowth
@@ -81,6 +80,8 @@ export interface SimState {
   connected: number; // [capacity] score: airports in the largest group
   best: number; // [capacity] highest score so far
   routing: Routing; // [routing]
+  airSpeed: Map<number, number>; // [demand] airport -> average speed of its planes that demand has got used to, km/h
+  appeal: number; // [demand] demand multiplier of the market and research, eased like airSpeed
   spawn: Map<number, Spawn>; // [demand]
   spawnLeft: Map<number, number>; // [spawn] airport -> expected passengers until the next one appears
   queues: Map<number, Queue>; // [reroute, spawn, ops] route id * 2 + dir -> queue at that leg's origin; `over` by reputation
@@ -117,13 +118,13 @@ function newRunId(): string {
 export function createState(startCash: number, repStart: number, seed: number): SimState {
   return {
     runId: newRunId(), playtime: 0, seed, rng: seed,
-    started: false, day: 0, cash: startCash, era: 1,
+    started: false, day: 0, cash: startCash,
     researched: new Set(), ownedCountries: new Set(), unlocked: new Set(), capLevel: new Map(), gates: new Map(), runways: new Map(),
     routes: [], closedAt: new Set(), planes: [], nextId: 1,
     opened: new Map(), upcoming: [], growth: 0, mustExpand: false,
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,
     routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
-    spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
+    airSpeed: new Map(), appeal: 1, spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
     journeys: new Map(), records: {}, flown: 0,
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },
     planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0, newPax: 0, newRevenue: 0 }, earned: 0, rosters: new Map(),

@@ -108,20 +108,20 @@ function AirportHero({ i }: { i: number }) {
   };
   const gates = sim.gates(i).total, gateCost = sim.gateCost(i), lvl = sim.capLevel.get(i) ?? 1, ext = sim.runwayExtension(i);
   const upgrades = [
-    { name: 'Extra gate', from: gates, to: gates + 1, cost: gateCost, buy: () => sim.addGate(i),
+    { name: 'Extra gate', lock: sim.airportLock(i, 'gates'), from: gates, to: gates + 1, cost: gateCost, buy: () => sim.addGate(i),
       desc: 'Planes that can be here at the same time, at most one per connection. The others hold in front of the airport.' },
-    { name: 'Longer queues', from: sim.queueSoft(i), to: B.queueSoft[sim.airports[i].large ? 'L' : 'M'][lvl], cost: B.capUpgrade[lvl - 1] ?? null, buy: () => sim.upgradeAirport(i),
+    { name: 'Longer queues', lock: sim.airportLock(i, 'queue'), from: sim.queueSoft(i), to: sim.queueSoftNext(i), cost: B.capUpgrade[lvl - 1] ?? null, buy: () => sim.upgradeAirport(i),
       desc: 'People that can wait for each connection before the queue overflows.' },
-    { name: 'Extend runway', from: sim.runway(i), to: ext?.type.runway ?? 0, cost: ext?.cost ?? null, buy: () => sim.extendRunway(i),
-      desc: ext ? `In metres. Long enough for the ${ext.type.name}${sim.unlockedTypes().includes(ext.type) ? '' : ' (not researched yet)'}. A connection needs it at both airports.` : '' },
+    { name: 'Extend runway', lock: sim.airportLock(i, 'runway'), from: sim.runway(i), to: ext?.type.runway ?? 0, cost: ext?.cost ?? null, buy: () => sim.extendRunway(i),
+      desc: ext ? `In metres. Long enough for the ${(sim.unlockedTypes().find(t => t.runway === ext.type.runway) ?? ext.type).name}${sim.unlockedTypes().some(t => t.runway === ext.type.runway) ? '' : ' (not researched yet)'}. A connection needs it at both airports.` : '' },
   ].flatMap(u => (u.cost === null ? [] : [{ ...u, cost: u.cost }]));
   return (
     <div className="hero">
       <AirportScene step={airportModel(gates, i, sim.buildPhase(i))} gates={gates} nearby={nearby} />
       {sim.unlocked.has(i) && <Upgrades>{(buy, pressed) => <>
         {upgrades.map(u => (
-          <button key={u.name} className={'btn' + (pressed === u.name ? ' on' : '')} disabled={sim.cash < u.cost} data-tip={sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => buy(u.name, u.buy, 'upgrade')}>
-            <b>{u.name} <span className="dim">{num(u.from)} → {num(u.to)}</span></b><b>{money(u.cost)}</b><small>{u.desc}</small>
+          <button key={u.name} className={'btn' + (pressed === u.name ? ' on' : '')} disabled={!!u.lock || sim.cash < u.cost} data-tip={!u.lock && sim.cash < u.cost ? 'Not enough cash' : undefined} onClick={() => buy(u.name, u.buy, 'upgrade')}>
+            <b>{u.name} <span className="dim">{num(u.from)} → {num(u.to)}</span></b><b className={u.lock ? 'warn' : undefined}>{u.lock ? `Research ${u.lock} first` : money(u.cost)}</b><small>{u.desc}</small>
           </button>
         ))}
         {!upgrades.length && <div className="empty">Fully upgraded</div>}
@@ -215,7 +215,7 @@ function BuyRow({ id, buy, pressed }: { id: number; buy: Buy; pressed: boolean }
             {offers.map(x => <option key={x.t.id} value={x.t.id} disabled={typeof x.o === 'string'}>{x.t.name}{typeof x.o === 'string' ? ` · ${x.o}` : ''}</option>)}
           </select>
         </span>
-        <button className={'btn small primary' + (pressed ? ' on' : '')} disabled={!!why} data-tip={why ?? 'Adds this plane to the connection'} onClick={() => buy('plane', () => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? t.price : o.price)}</button>
+        <button className={'btn small primary' + (pressed ? ' on' : '')} disabled={!!why} data-tip={why ?? 'Adds this plane to the connection'} onClick={() => buy('plane', () => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? sim.price(t) : o.price)}</button>
       </div>
       <div className="card-bars">
         <Bar label="Seats" v={t.seats} of={Math.max(...types.map(x => x.seats))} fmt={num} title="Relative to your other plane types" />
@@ -287,13 +287,13 @@ function PlaneTrack({ p }: { p: Plane }) {
 function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) {
   const { sim, act, select } = useGame();
   const upgrades = RESEARCH.filter(u => u.upgrade && sim.researched.has(u.id));
-  const next = sim.replacement(p), blocks = next ? [] : sim.replacementBlocks(p), lost = upgrades.filter(u => p.upgrades.includes(u.upgrade!) && !next?.upgrades.includes(u.upgrade!));
+  const next = sim.replacement(p), blocks = next ? [] : sim.replacementBlocks(p);
   return (
     <div className="plane">
       <div className="row-main">
         <span className="row-label"><PlaneIcon />{Sim.type(p.type).name} <span className="dim">#{p.id}</span></span>
         {next && <button className="btn small sym" aria-label="Upgrade" disabled={sim.cash < next.price}
-          data-tip={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${next.type.seats} seats, ${next.type.speed} km/h) on the spot, passengers included. The price is the new plane minus the sale of this one${lost.length ? `. Not carried over: ${lost.map(u => u.name).join(', ')}` : ''}`}
+          data-tip={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${sim.planeStats({ type: next.type.id, upgrades: next.upgrades }).seats} seats, ${num(sim.planeStats({ type: next.type.id, upgrades: next.upgrades }).speed)} km/h) on the spot, passengers included. The price is the new plane${p.upgrades.length ? ' with the same upgrades' : ''} minus the sale of this one`}
           onClick={() => act(() => sim.replacePlane(p.id), 'upgrade')}>↑</button>}
         {blocks.length > 0 && <button className="btn small sym" aria-label="Upgrade" disabled data-tip={`No upgrade possible. ${blocks.join('. ')}`}>↑</button>}
         <button className="btn small danger sym" aria-label="Sell" data-tip={`Sell for +${money(sim.sellValue(p))} (${B.sellFactor * 100}% of its price)${last ? `. Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : ''}`}

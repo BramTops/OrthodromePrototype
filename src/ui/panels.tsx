@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { legendGradient, LEGEND, type ColorMode } from '../globe/colors';
 import { money, num } from '../sim/types';
-import { B } from '../sim/balance';
 import type { Sim } from '../sim/sim';
 import type { Route } from '../sim/state';
 import { airportBars, Bar, BARS, destinationBars, Num, routeBars, SpecBar, type QueueRow, type Spec } from './Bar';
@@ -13,12 +12,14 @@ import { SortTable, type Col } from './dialogs';
 import { setSoundOn, soundOn } from './sound';
 import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, RouteIcon, StatsIcon } from './icons';
 
-export const ERA_NAMES = ['', 'Propeller era', 'Jet age'];
 export const SPEEDS = [0, 1, 2, 5, 10, 30, 60]; // keys: Space pauses, 1-6 pick the non-zero speeds
 
 export type ListId = 'routes' | 'airports' | 'destinations';
 export type MapView = 'world' | 'satellite';
 export type AaMode = 'off' | 'msaa' | 'smaa';
+
+/** Name of the era, for the feeling only: nothing depends on it. */
+const era = (sim: Sim) => [['gps', 'Satellite age'], ['titan', 'Wide-body age'], ['jet', 'Jet age']].find(([id]) => sim.researched.has(id) && sim.researched.has('jet'))?.[1] ?? 'Propeller era';
 
 /** Bar along the bottom: lists (they pop out above the bar), management (dialogs), company figures, time. */
 export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: ListId | null; setList(l: ListId | null): void }) {
@@ -65,10 +66,10 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
         <Stat graph={graph(0)} label="Travellers" value={<Num v={sim.state.delivered.rate} fmt={v => `${num(v)}/d`} />} title={`Travellers reaching their destination per day (average of the last 5 days) · ${num(sim.state.delivered.total)} so far`} />
         <Stat graph={graph(1)} label="Reputation">
           <Bar v={sim.reputation} of={100} fmt={v => v.toFixed(0)} k="reputation" tone={sim.reputation < 25 ? 'bad' : sim.reputation < 45 ? 'warn' : 'ok'}
-            title={`Falls while a queue is over its limit for more than ${B.overflowGraceDays} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></Stat>
+            title={`Falls while a queue is over its limit for more than ${+sim.graceDays.toFixed(1)} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></Stat>
         <Stat graph={graph(2)} label="Profit" value={<Num v={profit} fmt={v => `${money(v)}/d`} />} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
         <Stat graph={graph(3)} label="Cash" value={<Num v={sim.cash} fmt={money} />} tone={sim.cash < 0 ? 'bad' : ''} />
-        <Stat title={`World seed ${sim.seed}`} label={ERA_NAMES[sim.era]} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
+        <Stat title={`World seed ${sim.seed}`} label={era(sim)} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
         <div className="well speeds" data-tip="Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)">
           {SPEEDS.map(s => (
             <button key={s} disabled={s > 0 && sim.mustExpand} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
