@@ -40,6 +40,7 @@ export function Num({ v, fmt = num }: { v: number; fmt?(v: number): string }) {
 export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of: number; fmt(v: number): string; k?: string; label?: string; title?: string; tone?: string }) {
   const pos = (x: number) => of > 0 ? Math.max(0, Math.min(100, (x / of) * 100)) : 0;
   const pct = pos(v), t = k ? trend(k, of) : null, r = k ? range(k) : null;
+  const favorableTrend = k?.endsWith('.queue') ? -(t ?? 0) : (t ?? 0);
   const fill = useRef<HTMLElement>(null), band = useRef<HTMLElement>(null), val = useRef<HTMLElement>(null);
   useGlide([v, pct, r ? pos(r.min) : pct, r ? pos(r.max) : pct], ([x, p, lo, hi]) => {
     fill.current!.style.transform = `translateX(${p - 100}%)`;
@@ -54,7 +55,7 @@ export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of:
         {r && <s ref={band} />}
       </span>
       <b ref={val} className={'val' + (v < 0 ? ' bad' : '')} />
-      {t !== null && <span className={'trend ' + (t > 0 ? 'good' : t < 0 ? 'bad' : 'dim')} data-tip={t > 0 ? 'Growing (last 60 s)' : t < 0 ? 'Shrinking (last 60 s)' : 'Steady (last 60 s)'}>{t > 0 ? '▲' : t < 0 ? '▼' : '–'}</span>}
+      {t !== null && <span className={'trend ' + (favorableTrend > 0 ? 'good' : favorableTrend < 0 ? 'bad' : 'dim')} data-tip={t > 0 ? 'Growing (last 60 s)' : t < 0 ? 'Shrinking (last 60 s)' : 'Steady (last 60 s)'}>{t > 0 ? '▲' : t < 0 ? '▼' : '–'}</span>}
     </span>
   );
 }

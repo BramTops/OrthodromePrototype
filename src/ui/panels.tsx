@@ -95,7 +95,7 @@ export function Notices() {
   return (
     <div className="notices" role="status">
       <div className="notice must">
-        <span><b>Every airport in your countries is open.</b> The game is paused until you choose your next country, for free.</span>
+        <span><b>Your next country is free!</b> Choose a country to resume the game.</span>
         <button className="btn small primary" onClick={() => setDialog({ kind: 'expand' })}>Choose a country</button>
       </div>
     </div>
