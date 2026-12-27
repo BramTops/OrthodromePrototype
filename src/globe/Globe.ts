@@ -48,7 +48,7 @@ export function toLatLon(v: THREE.Vector3): { lat: number; lon: number } {
 const ARC_SEGMENTS = 64;
 const LOOP_SEGMENTS = 32, LOOP_R = 0.0022, LOOP_LEN = 0.0045; // holding pattern in globe radii: 14 km turns, 29 km straights
 const SNAP_PX = 34, UNSNAP_PX = 64; // a dragged connection snaps to an airport this close, and lets go again beyond the second distance
-const PULSE_S = 1.4; // airports with a queue over its limit
+const PULSE_S = 1.4; // airports without connections or with a queue over its limit
 const FLIGHT_MS = 1100;
 const PLANE_FRAME_MS = 1000 / 30;
 const FRAME_MARGIN = 48; // px kept free around framed points inside the free area
@@ -66,7 +66,7 @@ const C_SEL = new THREE.Color('#ffd166'), C_UNLOCKED = new THREE.Color('#e8f8ff'
 const TOWER_PATH = 'M6 2.5h12l-2 6.5h-8z M9.6 9h4.8v11h-4.8z M5.5 19.5h13v3h-13z';
 const PLANE_PATH = 'M12 1.8c.9 0 1.5 1 1.5 2.2v5.3l8 4.6v2.1l-8-2.3v4.6l2.4 1.8v1.7L12 20.9l-3.9 1v-1.7l2.4-1.8v-4.6l-8 2.3V14l8-4.6V4c0-1.2.6-2.2 1.5-2.2z';
 const RING_R = 0.0064, RING_IN = 0.645; // countdown circle on the ground: outer radius in globe radii (41 km), inner one as a share of it
-const RING_COLORS = { soon: new THREE.Vector3(0.17, 0.89, 0.66), unconnected: new THREE.Vector3(0.3, 0.79, 0.94), over: new THREE.Vector3(1, 0.82, 0.25), drain: new THREE.Vector3(1, 0.1, 0.2) };
+const RING_COLORS = { soon: new THREE.Vector3(0.17, 0.89, 0.66), unconnected: new THREE.Vector3(1, 0.82, 0.25), over: new THREE.Vector3(1, 0.82, 0.25), drain: new THREE.Vector3(1, 0.1, 0.2) };
 const STATUS_W = 4096, STATUS_H = 2048;
 const OVERLAY_W = 2048, OVERLAY_H = 1024, ID_W = 2048, ID_H = 1024;
 const BORDER_TOL_SQ = 0.00018 ** 2; // Douglas-Peucker tolerance (~1.1 km) for crisp close-up borders
@@ -180,7 +180,7 @@ export class Globe {
   private alertMat: THREE.ShaderMaterial;
   private alertGeo = new THREE.BufferGeometry();
   private rings = new Map<number, THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>(); // countdown circles, made when first needed
-  private alerts = 0; // airports with a queue over its limit
+  private alerts = 0; // airports without connections or with a queue over its limit
 
   constructor(private container: HTMLElement, private airports: Airport[], countries: Country[], private cb: GlobeCallbacks,
     private assets: WorldAssets | null, from: THREE.Vector3 | null, antialias = false) {
@@ -331,7 +331,7 @@ export class Globe {
     apts.renderOrder = 3;
     this.scene.add(apts);
 
-    // Pulsing halo below airports with a queue over its limit: yellow (on = 1), or red once it costs reputation (on = 2). No depth test: the ground would cut off half of it when the camera leans
+    // Pulsing halo below airports without connections or with a queue over its limit: yellow (on = 1), or red once it costs reputation (on = 2). No depth test: the ground would cut off half of it when the camera leans
     this.alertGeo.setAttribute('position', this.airportGeo.getAttribute('position'));
     this.alertGeo.setAttribute('on', new THREE.BufferAttribute(new Float32Array(airports.length), 1));
     this.alertMat = new THREE.ShaderMaterial({
@@ -642,9 +642,9 @@ export class Globe {
     const upcoming = new Set(sim.upcoming.map(u => u.i));
     // Country statuses only change when airports/countries are unlocked or range changes
     const stateKey = `${sim.started}|${[...sim.unlocked].join(',')}|${[...sim.ownedCountries].join(',')}|${sim.reach()}|${[...sim.state.runways].join(';')}|${[...upcoming].join(',')}`;
-    const over = sim.overflowing();
+    const over = new Map<number, 'unconnected' | 'over' | 'drain'>([...sim.unconnected().map(i => [i, 'unconnected'] as const), ...sim.overflowing()]);
     this.alerts = over.size;
-    const counting = new Map<number, keyof typeof RING_COLORS>([...[...upcoming].map(i => [i, 'soon'] as const), ...sim.unconnected().map(i => [i, 'unconnected'] as const), ...over]);
+    const counting = new Map<number, keyof typeof RING_COLORS>([...[...upcoming].map(i => [i, 'soon'] as const), ...over]);
     for (const [i, ring] of this.rings) if (ring.visible !== counting.has(i)) { ring.visible = counting.has(i); this.needsRender = true; }
     for (const [i, kind] of counting) {
       let ring = this.rings.get(i);

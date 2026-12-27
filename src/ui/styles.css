@@ -422,16 +422,14 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .notifications li { height: 46px; padding-left: 10px; overflow: hidden; }
 .notifications li.leaving { animation: note-collapse 0.2s ease-in-out 0.25s forwards; }
 .notification { display: flex; align-items: center; width: fit-content; max-width: 100%; height: 40px; padding-right: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 13px; pointer-events: auto; animation: note-in 0.3s ease-out; box-shadow: var(--raised); }
-.notification.pulse { animation: note-in 0.3s ease-out, note-pulse 1.4s ease-in-out 0.3s infinite alternate; } /* only while the queue is over its limit */
+.notification.pulse { animation: note-in 0.3s ease-out, note-pulse 1.4s ease-in-out 0.3s infinite alternate; } /* a queue notification: only while the queue is over its limit */
 .leaving .notification { animation: note-out 0.25s ease-in forwards; }
 .notification:hover { background: #18263c; }
 .notification .open { flex: 1; min-width: 0; height: 100%; padding: 0 6px 0 12px; border: 0; background: transparent; text-align: left; line-height: 1.3; cursor: pointer; } /* two lines fit, for narrow screens */
 .notification .icon { flex: none; }
 .notification .icon .ico { margin: 0; color: inherit; font-size: 16px; }
-.notification.unconnected { border-color: var(--accent); }
-.notification.unconnected .ring { color: var(--accent); }
-.notification.over { --pulse: var(--warn); border-color: var(--warn); }
-.notification.over .ring { color: var(--warn); }
+.notification.unconnected, .notification.over { --pulse: var(--warn); border-color: var(--warn); }
+.notification.unconnected .ring, .notification.over .ring { color: var(--warn); }
 .notification.drain { --pulse: var(--bad); border-color: var(--bad); }
 .notification.drain .ring { color: var(--bad); }
 /* Top centre: a passenger's thought. Leaves after 10 s, not while the game is paused or the pointer is on it */
