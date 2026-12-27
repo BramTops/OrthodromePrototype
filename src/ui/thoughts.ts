@@ -5,16 +5,15 @@ import type { Bubble, Selection } from '../globe/Globe';
 import { distance, gateUse, goal, origin, pairKey, planeStats } from '../sim/rules';
 import type { Sim } from '../sim/sim';
 import { num } from '../sim/types';
-import { THOUGHTS, type Occasion } from './thoughtTexts';
+import { MEANINGS, THOUGHTS, type Occasion } from './thoughtTexts';
 
-/** `to` = what a click on it selects. */
-export interface Thought extends Bubble { to: NonNullable<Selection>; leaving?: boolean }
+/** `to` = what a click on it selects, `meaning` = what is going on in the game, for thoughts that are about something. */
+export interface Thought extends Bubble { to: NonNullable<Selection>; meaning?: string; leaving?: boolean }
 interface Idea { at: Bubble['at']; to: Thought['to']; words?: Record<string, string> }
 
-const FIRST_S = 8, GAP_S = [15, 40]; // real seconds before the first thought, and between two (random)
+const FIRST_S = 20, GAP_S = [60, 150]; // real seconds before the first thought, and between two (random)
 const AGAIN_MS = 5 * 60_000; // the same occasion at the same place stays quiet this long
-const FRESH_MS = 2 * 60_000; // how long something the player did is new
-const MAX_SHOWN = 2;
+const FRESH_MS = 4 * 60_000; // how long something the player did is new
 /** How often an occasion is picked, relative to the others that are possible at that moment. */
 const WEIGHT: Record<Occasion, number> = {
   plane: 4, direct: 6, opened: 4, gate: 3, behind: 3, detour: 3, wait: 3, stranded: 2, crowd: 2, empty: 2, full: 1, landed: 1, air: 3, ground: 3,
@@ -73,10 +72,10 @@ class Mind {
       if (this.fresh(`airport${i}`) && s.opened.get(i)! >= 0) add('opened', here);
       if (alarmed.has(i)) continue;
       const r = sim.routes.find(x => x.id === key >> 1), hours = (s.day - q.pax[0].queuedAt) * 24; // longest waiting first
-      if (r && hours >= 36) add('wait', { at: { i }, to: { kind: 'route', id: r.id }, words: { hours: num(hours), to: city(r.a === i ? r.b : r.a) } });
+      if (r && hours >= 36) add('wait', { at: { i }, to: { kind: 'route', id: r.id }, words: { from: city(i), hours: num(hours), to: city(r.a === i ? r.b : r.a) } });
       if (q.pax.length > sim.queueSoft(i) * 0.6) add('crowd', here);
     }
-    for (const [i, q] of s.unrouted) if (q.pax.length > 2 && !alarmed.has(i)) add('stranded', { at: { i }, to: { kind: 'airport', i }, words: { to: city(pick(q.pax).dest) } });
+    for (const [i, q] of s.unrouted) if (q.pax.length > 2 && !alarmed.has(i)) add('stranded', { at: { i }, to: { kind: 'airport', i }, words: { from: city(i), to: city(pick(q.pax).dest) } });
 
     for (const [id, [, , day]] of s.journeys) {
       const path = id.split('-').map(Number), a = path[0], b = path[path.length - 1], flights = path.length - 1;
@@ -104,15 +103,16 @@ class Mind {
     const texts = this.unused.get(o)!, [text] = texts.splice(Math.floor(Math.random() * texts.length), 1);
     this.quiet.set(key(o, idea), now);
     this.recent = [...this.recent, o].slice(-2);
-    return { id: this.nextId++, at: idea.at, to: idea.to, text: text.replace(/\{(\w+)\}/g, (_, w) => idea.words?.[w] ?? '').replace(/^./, c => c.toUpperCase()) };
+    const fill = (s: string) => s.replace(/\{(\w+)\}/g, (_, w) => idea.words?.[w] ?? '').replace(/^./, c => c.toUpperCase()), meaning = MEANINGS[o];
+    return { id: this.nextId++, at: idea.at, to: idea.to, text: fill(text), meaning: meaning && fill(meaning) };
   }
 }
 
 /** The thoughts shown now. They have to be taken away with `leave` (starts the animation) and then `remove`. */
 export function useThoughts(sim: Sim, running: boolean, follow: boolean) {
   const [thoughts, setThoughts] = useState<Thought[]>([]);
-  const live = useRef({ running, follow, shown: 0 });
-  live.current = { running, follow, shown: thoughts.length };
+  const live = useRef({ running, follow, shown: false });
+  live.current = { running, follow, shown: thoughts.length > 0 };
   useEffect(() => {
     setThoughts([]);
     const mind = new Mind(sim);
@@ -120,7 +120,7 @@ export function useThoughts(sim: Sim, running: boolean, follow: boolean) {
     const timer = setInterval(() => {
       const { running, follow, shown } = live.current;
       mind.watch();
-      if (!running || document.hidden || shown >= MAX_SHOWN || --wait > 0) return;
+      if (!running || document.hidden || shown || --wait > 0) return;
       const t = mind.think(follow);
       if (!t) return; // nobody has anything to say: tries again in a second
       wait = GAP_S[0] + Math.random() * (GAP_S[1] - GAP_S[0]);

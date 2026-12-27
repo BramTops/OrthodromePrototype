@@ -15,8 +15,8 @@ export interface Ctx {
   sel: Selection;
   /** Select and fly the globe to it. */
   select(s: Selection, fly?: boolean): void;
-  /** Runs a sim command; a string result is shown as an error toast. `sound` plays when it worked. */
-  act(fn: () => unknown, sound?: SoundName): void;
+  /** Runs a sim command; a string result is shown as an error toast. `sound` plays when it worked. Returns whether it worked. */
+  act(fn: () => unknown, sound?: SoundName): boolean;
   /** Live place of a plane on its connection (0 = airport a, 1 = b); undefined while there is no globe. */
   planeAt(op: PlaneOp, km: number): number | undefined;
   dialog: Dialog;

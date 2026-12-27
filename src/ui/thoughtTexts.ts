@@ -20,6 +20,11 @@ export const THOUGHTS = {
     'Houston, we have a holding pattern.',
     'Negative, Ghost Rider, the pattern is full.',
     'Lap {n}. It\'s Groundhog Day up here.',
+    'Small. Far away. {city}, I mean.',
+    'Second star to the right, and straight on till they find us a gate.',
+    'Look, kids! {city}! Parliament! Again!',
+    'Open the gate doors, HAL.',
+    'You spin me right round, captain, right round.',
   ],
   /** Flying rounds because another plane of the same connection is at the gate */
   behind: [
@@ -38,6 +43,10 @@ export const THOUGHTS = {
     'These are not the gates you\'re looking for.',
     'There can be only one. At the gate.',
     'I see planes. They don\'t know they\'re late.',
+    'We\'re gonna need a second gate.',
+    'Who\'s on first? Who\'s on gate two?',
+    'What we\'ve got here is a failure to vacate.',
+    'Luke, I am your previous flight.',
   ],
   /** A path with many flights for a short distance. {n} = flights, {km} = direct distance, {from} and {to} = its ends */
   detour: [
@@ -58,6 +67,12 @@ export const THOUGHTS = {
     'One does not simply fly to {to}.',
     'It\'s not the destination, it\'s the {n} boarding passes.',
     'Toto, I\'ve a feeling we\'re not in {to} yet.',
+    'Phileas Fogg did the whole world in eighty days. I am on day two.',
+    'Are we there yet? Are we there yet?',
+    'I would walk {km} kilometres. It\'d be quicker.',
+    'I still haven\'t found the gate I\'m looking for.',
+    'The Odyssey had fewer stops.',
+    'We must go deeper. A layover within a layover.',
   ],
   /** Longest waiting person of a queue that is not over its limit. {hours} = how long, {to} = where the flight goes */
   wait: [
@@ -78,6 +93,12 @@ export const THOUGHTS = {
     'Life is like a box of chocolates. I ate mine {hours} hours ago.',
     'They may take our seats, but they\'ll never take our queue!',
     'I live in the terminal now. Somebody should film this.',
+    'I am waiting for Mr. Godot. He has the tickets.',
+    'You can check in any time you like, but you can never leave.',
+    'All work and no plane makes me a dull boy.',
+    'After all, tomorrow is another flight.',
+    'I\'m as mad as hell, and I\'m going to queue some more!',
+    'Serenity now!',
   ],
   /** A busy queue that is not over its limit yet */
   crowd: [
@@ -97,6 +118,11 @@ export const THOUGHTS = {
     'You shall not pass! I was here first.',
     'Say hello to my little suitcase.',
     'I\'m walkin\' here!',
+    'Gentlemen, you can\'t fight in here! This is the departure lounge!',
+    'Inconceivable! Another forty people!',
+    'Don\'t panic. And always bring a towel.',
+    'I want to be alone.',
+    'It\'s a trap! They only opened one desk!',
   ],
   /** Their destination cannot be reached from here. {to} = destination */
   stranded: [
@@ -116,6 +142,12 @@ export const THOUGHTS = {
     '{to} phone home.',
     'We\'ll always have {to}. Just not today.',
     'Frankly, my dear, nobody flies to {to}.',
+    'Computer says no.',
+    'Forget it, Jake. It\'s {to}.',
+    'Dude, where\'s my plane?',
+    '{to}! Come back!',
+    'Not all who wander are lost. I am.',
+    'We have to go back! Nobody flies back either.',
   ],
   /** On a nearly empty plane. {n} = people on board */
   empty: [
@@ -135,6 +167,10 @@ export const THOUGHTS = {
     'I see empty seats. They\'re everywhere.',
     'You talkin\' to me? There\'s nobody else here.',
     'Wilson? WILSON!',
+    'Here\'s looking at me, kid.',
+    'I am legend. In 12A.',
+    'Hello darkness, my old friend. Hello, row nine.',
+    'I\'m the captain now. Nobody objected.',
   ],
   /** On a full plane */
   full: [
@@ -154,6 +190,11 @@ export const THOUGHTS = {
     'Nobody puts baby in the middle seat.',
     'I\'ve had it with these elbows on this plane!',
     'Game over, man. He took the armrest.',
+    'I coulda had legroom. I coulda been a first class passenger.',
+    'He is my single-serving friend. He is having a double.',
+    'No soup for you! They ran out at row twenty.',
+    'Help me, stewardess, you\'re my only hope.',
+    'These pretzels are making me thirsty!',
   ],
   /** On a plane that was just bought */
   plane: [
@@ -173,6 +214,10 @@ export const THOUGHTS = {
     'My precious... window seat.',
     'I love the smell of new upholstery in the morning.',
     'It\'s a bird! It\'s... no, it\'s a really nice plane.',
+    'Hello, gorgeous.',
+    'Oh, the places we\'ll go in this!',
+    'To infinity, and a bit past it!',
+    'She\'ll make the Kessel run. Probably with a fuel stop.',
   ],
   /** Arrived on a new direct flight where people had to change planes before. {from} and {to} = its ends */
   direct: [
@@ -191,6 +236,10 @@ export const THOUGHTS = {
     'I love it when a flight plan comes together.',
     '{from} to {to}, direct. Make it so.',
     'Great Scott! No layover!',
+    'I don\'t have to connect! You had me at "direct".',
+    'There\'s no place like {to}. And no stop on the way!',
+    'Beam me up. Oh. We\'re here already.',
+    'Badges? Transfer passes? We don\'t need no stinking transfer passes!',
   ],
   /** At an airport that has just opened. {city} = its city */
   opened: [
@@ -209,6 +258,10 @@ export const THOUGHTS = {
     'If you build it, they will come. I came.',
     'It\'s alive! {city} is alive!',
     'One small step for me, one giant runway for {city}.',
+    'Come with me, and you\'ll see a world of pure aviation.',
+    'Open sesame! It worked!',
+    'Welcome to Jurassic P... to {city}.',
+    'Life finds a way. So did {city} airport.',
   ],
   /** Getting off a plane. {city} = where */
   landed: [
@@ -228,6 +281,12 @@ export const THOUGHTS = {
     '{city}, I have a feeling we\'re not in Kansas anymore.',
     'The eagle has landed. The eagle needs the toilet.',
     'I came, I saw, I lost my luggage.',
+    'Made it, Ma! Top of the world!',
+    'Try making fists with your toes on the carpet. Trust me.',
+    'There\'s no place like {city}.',
+    'That wasn\'t flying. That was falling with style.',
+    'Another happy landing.',
+    'Veni, vidi, baggage claim.',
   ],
   /** In the air, for no reason at all. {to} = where the plane goes */
   air: [
@@ -269,6 +328,30 @@ export const THOUGHTS = {
     'Shaken, not stirred. That goes for all of us.',
     'Do a barrel roll! No? Fine.',
     'This is fine.',
+    'There\'s a man on the wing! He is looking at me!',
+    'There\'s a colonial woman on the wing. She is churning butter!',
+    'I\'m ready to paaaarty!',
+    'It\'s the left phalange. There is no phalange? Oh no.',
+    'You can\'t say "bomb" on a plane! I only said "bombastic"!',
+    'Of course I want the window. I am an excellent flyer. Definitely.',
+    'The numbers. 4, 8, 15, 16... no, it\'s just my seat.',
+    'I had a bad feeling before take-off. Nobody listened.',
+    'Do you like films about gladiators?',
+    'If I throw myself at the ground and miss, is that flying?',
+    'Those down there are small. The ones at home are far away.',
+    'I\'m leaving on a propeller plane. Don\'t know when I\'ll be back again.',
+    'Come fly with me! That\'s all I know of it.',
+    'Ground control to Major... who\'s that, then?',
+    'I\'m sorry, Dave. I\'m afraid I ate your peanuts.',
+    'Always bet on seat 57.',
+    'The man in the suit jumped out with a bag of money. Very polite.',
+    'Why didn\'t the eagles just fly us there?',
+    'Somebody brought a peacock. For emotional support.',
+    'Never get involved in a land war at thirty thousand feet.',
+    'Smile and wave, boys. Smile and wave.',
+    'Everybody on this plane is a spy. Except the nun. No, also the nun.',
+    'I must stay awake. If I sleep, we fly into 1955.',
+    'Ground? Where we\'re going we don\'t need ground.',
   ],
   /** At an airport, for no reason at all. {city} = where */
   ground: [
@@ -306,7 +389,37 @@ export const THOUGHTS = {
     'Why did it have to be snakes? At check-in?',
     'Elementary, my dear {city}.',
     'Winter is coming. I only packed shorts.',
+    'Did I pack everything? KEVIN!',
+    'The man in the pilot\'s uniform looks about sixteen.',
+    'Love actually is all around the arrivals hall.',
+    'I\'m not even supposed to be here today!',
+    'Go ahead. Make my departure.',
+    'I\'m gonna make them an upgrade they can\'t refuse.',
+    'Do I feel lucky? Not with this trolley.',
+    'Well, nobody\'s perfect. My visa certainly isn\'t.',
+    'Please look after this bear. It says so on the label.',
+    'Carpe diem. Carpe duty-free.',
+    'There\'s no crying in baggage claim!',
+    'I left my heart in {city}. Also my umbrella.',
+    'Platform nine and three-quarters? Wrong building, kid.',
+    'So long, and thanks for all the fish sandwiches.',
+    'Yippee ki-yay, mother... in law! Over here!',
   ],
 } satisfies Record<string, string[]>;
 
 export type Occasion = keyof typeof THOUGHTS;
+
+/** What is really going on, in plain language. Occasions without one are not about anything. Same {placeholders}. */
+export const MEANINGS: Partial<Record<Occasion, string>> = {
+  gate: 'This plane is flying rounds: {city} has no free gate',
+  behind: 'This plane is flying rounds above {city}: another plane of the same connection is still using the gate',
+  detour: 'Travellers from {from} to {to} need {n} flights, with a big detour: the direct distance is only {km} km',
+  wait: 'Somebody in {from} has been waiting {hours} hours for a flight to {to}',
+  crowd: 'A queue in {city} is filling up',
+  stranded: 'People in {from} want to go to {to}, but your connections do not take them there',
+  empty: 'This plane is nearly empty: {n} people on board',
+  full: 'This plane is full, or almost',
+  plane: 'This plane is new',
+  direct: 'Thanks to your new connection, travellers from {from} to {to} no longer have to change planes',
+  opened: '{city} has just opened its airport',
+};
