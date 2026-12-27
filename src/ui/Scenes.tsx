@@ -42,6 +42,9 @@ function pointOn(path: SVGPathElement, share: number) {
   return { x, y, slope: Math.atan((p1.y - p0.y) / (p1.x - p0.x)) };
 }
 
+/** Slope for a plane that comes in to land: a shallow glide that levels out at the runway, not nose first down the steep path. `left`: share of the descent still to go. */
+const glideSlope = (slope: number, left: number) => slope * 0.5 * left;
+
 /** Draws airports and the planes from `place`, which is read every frame. `glide`: seconds a plane takes to move between its path, the loop and the gate. `shine`: size and strength of the light at the gates. Returns how to stop. */
 function animate(canvas: HTMLCanvasElement, airports: THREE.Mesh[], material: THREE.Material, glide: number, shine: number, place: () => Placed[]) {
   const scene = new THREE.Scene(), camera = new THREE.OrthographicCamera(0, W, 0, -H, -500, 500), sun = new THREE.DirectionalLight(0xffefd6, 2.1);
@@ -145,11 +148,15 @@ export function RouteScene({ steps: [a, b], spots }: { steps: [number, number]; 
     const material = lambert();
     return animate(canvas.current!, [airportMesh(a, material, ROUTE.x, ROUTE.y, ROUTE.width), airportMesh(b, material, W - ROUTE.x, ROUTE.y, ROUTE.width)], material, 0.2, 1, () => {
       const holding = [0, 0]; // per direction
-      return latest.current().map(({ id, type, dir, at, loop, gate }) => ({
-        id, type, gate, heading: dir ? -1 : 1, on: pointOn(arc.current!, at),
-        hold: loop === undefined ? undefined : { x: dir ? ROUTE.x : W - ROUTE.x, y: Math.max(ROUTE.top, ROUTE.hold - ROUTE.step * holding[dir]++), loop },
-        park: at === 0 || at === 1 ? { x: at ? W - ROUTE.park.x : ROUTE.park.x, y: ROUTE.park.y } : undefined,
-      }));
+      return latest.current().map(({ id, type, dir, at, loop, gate }) => {
+        const on = pointOn(arc.current!, at), left = 2 * (dir ? at : 1 - at);
+        if (left < 1) on.slope = glideSlope(on.slope, left);
+        return {
+          id, type, gate, heading: dir ? -1 : 1, on,
+          hold: loop === undefined ? undefined : { x: dir ? ROUTE.x : W - ROUTE.x, y: Math.max(ROUTE.top, ROUTE.hold - ROUTE.step * holding[dir]++), loop },
+          park: at === 0 || at === 1 ? { x: at ? W - ROUTE.park.x : ROUTE.park.x, y: ROUTE.park.y } : undefined,
+        };
+      });
     });
   }, [a, b]);
   return (
@@ -183,6 +190,7 @@ export function AirportScene({ step, gates, nearby }: { step: number; gates: num
       for (const id of taken.keys()) if (!list.some(p => p.id === id && !p.far)) taken.delete(id);
       return list.map(({ id, type, side, arriving, far, fix, hold, loop, gate }) => {
         const on = pointOn(paths[arriving ? 0 : 1], far);
+        if (arriving) on.slope = glideSlope(on.slope, far);
         if (side < 0) { on.x = W - on.x; on.slope *= -1; }
         if (!far && !taken.has(id)) {
           const used = new Set(taken.values()), free = places.findIndex((_, i) => !used.has(i));
