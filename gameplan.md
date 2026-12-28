@@ -183,7 +183,7 @@ Agents can build assets through the editor, but `.uasset` files cannot be diffed
 - **Simulation in plain C++**, in its own module, independent of rendering and actors. Deterministic so it can run headless and faster than real time: all randomness (world, demand variation, events) comes from one seed, so the same seed gives the same run. Small base tick; each system has its own rate (see "Simulation architecture").
 - **Event-driven passengers** live in FIFO queues by airport and outgoing route, with a separate unrouted queue per airport. Each record holds `{ dest, remainingFare, queuedAt, hops }`. Cache frontier targets by network topology. Refresh expected journey times periodically from queue and service estimates for new routing decisions. Refreshing estimates alone does not move waiting passengers. Avoid per-tick passenger scans.
 - **Data in CSV/JSON** (airports, countries, aircraft, events, balance values), loaded at runtime or imported into DataTables.
-- World data candidates (verify licences before use): OurAirports (airports, runways), Natural Earth (borders, population centres), NASA Blue Marble (Earth texture). Filter and convert with a script, not by hand.
+- World data candidates (verify licences before use): OurAirports (airports, runways), Natural Earth (borders, population centres). Filter and convert with a script, not by hand.
 - Presentation (globe, flight arcs, plane models, camera) reads sim state; changes go through sim commands.
 - UI in UMG with widget logic in C++ base classes; Blueprints only for layout and asset wiring. Agents build widgets, materials and the globe scene via Unreal MCP.
 - Scale factors for demand and money are balance data, never hard-coded.
@@ -304,7 +304,7 @@ Answer two questions: is routing travellers fun, and does the interface work? No
 
 - TypeScript, Vite, React for panels, Three.js for the globe. Desktop browser, no backend.
 - Simulation as a separate module without rendering code.
-- Data: OurAirports (scheduled large + medium airports, runways), Natural Earth (borders, populated places), NASA Blue Marble. Converted by script; verify licences.
+- Data: OurAirports (scheduled large + medium airports, runways), Natural Earth (borders, populated places). Converted by script; verify licences.
 
 ### Time and money
 

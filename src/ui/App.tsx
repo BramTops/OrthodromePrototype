@@ -13,7 +13,7 @@ import { costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs'
 import { sample, SAMPLE_MS } from './metrics';
 import { Notifications } from './Notifications';
 import { KINDS, redAlert, track, type Kind, type Tracker } from './triggers';
-import { BottomBar, isList, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
+import { BottomBar, isList, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
 import { submitScore } from './scores';
 import { StatsDialog } from './stats';
@@ -28,7 +28,6 @@ const STEP_HOURS = 1 / 8;
 const MAX_TICKS_PER_FRAME = 64; // catch-up cap so a slow frame cannot snowball; 60x needs 120 ticks/s, a 0.25 s frame at 60x needs 30
 const UI_REFRESH_MS = 200; // React panels re-render at most this often from sim ticks (player actions refresh at once)
 
-const VIEW_KEY = 'orthodrome.mapView';
 const AA_KEY = 'orthodrome.aa';
 const readAa = (): AaMode => {
   const v = localStorage.getItem(AA_KEY);
@@ -130,12 +129,11 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   const [mode, setMode] = useShown<ColorMode>(sim, 'routeColours', 'saturation', m => m in LEGEND);
   const [speed, setSpeed] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
-  const [view, setView] = useState<MapView>(() => (localStorage.getItem(VIEW_KEY) === 'satellite' ? 'satellite' : 'world'));
   const [aa, setAa] = useState<AaMode>(readAa);
   const msaa = aa === 'msaa';
-  const [assets, setAssets] = useState<WorldAssets | null>(null); // 3D world data, loaded once when first needed
+  const [assets, setAssets] = useState<WorldAssets | null>(null); // 3D world data
+  const [noWorld, setNoWorld] = useState(false); // it could not be loaded
   const viewpoint = useRef<Globe['viewpoint'] | null>(null);
-  const ready = view === 'satellite' || !!assets;
   const speedRef = useRef<number | null>(speed);
   speedRef.current = preview ? null : speed;
   // Per `sim`, like the game loop: resuming a previewed save keeps that loop running
@@ -156,15 +154,11 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     if (s !== speedRef.current) play(s ? 'speed' : 'pause', s ? 1 + SPEEDS.indexOf(s) / 8 : 1); // faster sounds higher
     setSpeed(s);
   }, [sim, tracker]);
-  const changeView = useCallback((v: MapView) => { localStorage.setItem(VIEW_KEY, v); setView(v); }, []);
   const changeAa = useCallback((m: AaMode) => { localStorage.setItem(AA_KEY, m); setAa(m); }, []);
-  useEffect(() => {
-    if (ready) return;
-    loadWorld().then(setAssets, () => { setView('satellite'); fail('3D world data not found, showing satellite images'); });
-  }, [ready]);
+  useEffect(() => { loadWorld().then(setAssets, () => setNoWorld(true)); }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!assets) return;
     const g = new Globe(globeEl.current!, sim.airports, [...sim.countries.values()], {
       onAirport: i => pick(sim.started ? { kind: 'airport', i } : { kind: 'country', cc: sim.airports[i].cc }),
       onRoute: id => pick({ kind: 'route', id }),
@@ -173,7 +167,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
       onConnect: (a, b) => connect.current(a, b),
       onDrag: play,
       quote: (from, to, km) => quote(sim, from, to, km),
-    }, view === 'world' ? assets : null, viewpoint.current, msaa);
+    }, assets, viewpoint.current, msaa);
     globe.current = g;
     const meter = perf.current!;
     let since = 0, frames = 0, stalls = 0, worst = 0, simMs = 0;
@@ -190,7 +184,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
       meter.textContent = 'Measuring…';
       reset(performance.now());
     };
-    if (!meter.hidden) reset(performance.now()); // still open after switching the map style
+    if (!meter.hidden) reset(performance.now()); // still open after switching MSAA
     window.addEventListener('keydown', toggle);
     // Game clock: whole game hours are simulated, the leftover fraction only animates planes
     let last = performance.now(), acc = 0, seen = -1, checked = -1, raf = 0, lastUi = 0, lastSample = 0;
@@ -243,14 +237,13 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     // Not while paused: a paused game in a hidden tab is not being played
     hiddenClock.onmessage = () => { if (document.hidden && speedRef.current && !sim.mustExpand) step(performance.now()); };
     return () => { hiddenClock.terminate(); window.removeEventListener('keydown', toggle); cancelAnimationFrame(raf); viewpoint.current = g.viewpoint; g.dispose(); globe.current = null; };
-    // `assets` arrives together with `ready` and must not rebuild the satellite globe
-  }, [sim, select, pick, view, ready, msaa]);
+  }, [sim, select, pick, assets, msaa]);
 
-  useEffect(() => { globe.current?.setSmaa(aa === 'smaa'); }, [sim, aa, view, ready]);
-  useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, view, ready, msaa]);
-  useEffect(() => { globe.current?.setBubbles(mind.thoughts.filter(t => !t.leaving)); }, [sim, mind.thoughts, view, ready, msaa]);
+  useEffect(() => { globe.current?.setSmaa(aa === 'smaa'); }, [sim, aa, assets]);
+  useEffect(() => { globe.current?.update(sim, sel, mode); }, [sim, sel, mode, version, assets, msaa]);
+  useEffect(() => { globe.current?.setBubbles(mind.thoughts.filter(t => !t.leaving)); }, [sim, mind.thoughts, assets, msaa]);
   // Camera follows the selection (nothing selected = all unlocked airports). Runs after commit so the open detail panel is measurable.
-  useEffect(() => { globe.current?.frameSelection(sel, intro); }, [sel, sim, active.started, intro, ready, view]);
+  useEffect(() => { globe.current?.frameSelection(sel, intro); }, [sel, sim, active.started, intro, assets]);
 
   const isDemo = new URLSearchParams(location.search).has('demo');
 
@@ -321,7 +314,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   return (
     <SimCtx.Provider value={ctx}>
       <div className="globe" inert={intro || !!preview} ref={globeEl} />
-      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} onFx={() => { globe.current?.applyFx(); globe.current?.update(sim, sel, mode); }} started={active.started}>{active.started && <Notifications tracker={tracker} />}</MapMenu>}
+      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} aa={aa} setAa={changeAa} onFx={() => { globe.current?.applyFx(); globe.current?.update(sim, sel, mode); }} started={active.started}>{active.started && <Notifications tracker={tracker} />}</MapMenu>}
       <output hidden ref={perf} className="perf" aria-live="off" />
       {active.started ? (
         <div className="hud">
@@ -357,7 +350,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
           }} />
       )}
       {active.over && <GameOver sim={sim} />}
-      {toast && <div className="toast">{toast}</div>}
+      {(noWorld || toast) && <div className="toast">{noWorld ? 'The 3D world could not be loaded. Reload the page to try again.' : toast}</div>}
     </SimCtx.Provider>
   );
 }

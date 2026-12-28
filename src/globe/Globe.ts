@@ -11,7 +11,6 @@ import type { PlaneOp } from '../sim/state';
 import { holdDays } from '../sim/systems/ops';
 import type { Airport, Country } from '../sim/types';
 import { arcColor, type ColorMode } from './colors';
-import { TileLayer } from './tiles';
 import { fxOn } from './world/fx';
 import type { WorldAssets } from './world/ground';
 import { airportModel } from './world/models';
@@ -57,8 +56,8 @@ const MOVE_KEYS: Record<string, [east: number, north: number]> = { KeyW: [0, 1],
 const MOVE_SPEED = 0.7, MOVE_MAX = 1.2; // radians per second: per globe radius of height, so the speed on screen is the same at every zoom level, and at most
 const MOVE_EASE = 7; // higher = starts and stops faster
 const FRAME_MIN_DIST = 1.18; // keep more context when automatically framing a selection
-const MAX_TILT = 36 * Math.PI / 180, TILT_FROM = 2.1; // 3D world only: full tilt at FRAME_MIN_DIST and closer
-const MODELS_FROM = 1.8, MODELS_FULL = 1.66; // 3D world only: camera distances between which 3D models replace the flat icons
+const MAX_TILT = 36 * Math.PI / 180, TILT_FROM = 2.1; // full tilt at FRAME_MIN_DIST and closer
+const MODELS_FROM = 1.8, MODELS_FULL = 1.66; // camera distances between which 3D models replace the flat icons
 // Reused scratch objects so per-frame and per-pointermove code does not allocate
 const _c = new THREE.Color(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _s = new THREE.Spherical(), _m = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
@@ -117,7 +116,7 @@ interface BorderBucket { mesh: THREE.LineSegments<THREE.BufferGeometry, THREE.Li
 /** Holding pattern on a route, before one of its airports. Its lines share the materials of the route. */
 interface Loop { pts: THREE.Vector3[]; lines: Line2[]; busy: boolean }
 
-interface Arc { id: number; a: number; b: number; pts: THREE.Vector3[]; loops: Loop[]; line: Line2; glow: Line2; edge: Line2 | null; shadow: THREE.Mesh | null; planes: number; trips: number }
+interface Arc { id: number; a: number; b: number; pts: THREE.Vector3[]; loops: Loop[]; line: Line2; glow: Line2; edge: Line2; shadow: THREE.Mesh; planes: number; trips: number }
 
 export class Globe {
   private renderer: THREE.WebGLRenderer;
@@ -125,12 +124,12 @@ export class Globe {
   private smaaPass: SMAAPass | null = null;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
-  private rig: THREE.PerspectiveCamera; // what the player and fly-to move, always looking straight down; the same object as `camera` for satellite images
+  private rig: THREE.PerspectiveCamera; // what the player and fly-to move, always looking straight down
   private controls: OrbitControls;
   private earth: THREE.Mesh;
   private overlayCtx: CanvasRenderingContext2D;
   private overlayTex: THREE.CanvasTexture;
-  private status: { map: OffscreenCanvas; tex: THREE.Texture } | null = null; // own countries, for the 3D world
+  private status: { map: OffscreenCanvas; tex: THREE.Texture }; // own countries, for the 3D world
   private statusKey = '?';
   private borderBuckets: BorderBucket[] = [];
   private borderMat: THREE.LineBasicMaterial;
@@ -150,14 +149,13 @@ export class Globe {
   private bubbles = new Map<number, BubbleView>();
   private tooltip: HTMLDivElement;
   private airportVecs: THREE.Vector3[];
-  private headings: THREE.Vector3[] = []; // which way each airport model faces
+  private headings: THREE.Vector3[]; // which way each airport model faces
   private planeTypes = new Map<number, string>();
   private hidden = new Set<number>(); // airports not drawn and not pickable (out-of-reach countries after the start)
   private fly: { fromDir: THREE.Vector3; toDir: THREE.Vector3; fromDist: number; toDist: number; fx: number; fy: number; tx: number; ty: number; start: number } | null = null;
   private offX = 0; private offY = 0; // px shift of the globe centre to the middle of the area between the panels
   private framed = false; // first framing snaps instead of flying
-  private tiles: TileLayer | null = null; // satellite images
-  private world: World | null = null; // drawn 3D world
+  private world: World; // drawn 3D world
   private overlayKey = '';
   private airportKey = '';
   private labelSelKey = '';
@@ -165,7 +163,6 @@ export class Globe {
   private needsRender = true; // scene and camera changes bypass the plane animation cap
   private renderedClock = 0;
   private planeFrame = -1;
-  private settleAt = 0;
   profile: { draws: number; renderMs: number } | null = null;
   private moved = false; // the controls also move the camera between frames (mouse wheel), which their update() then no longer reports
   private viewDirty = true; // camera or label set changed, so HTML overlays must be repositioned
@@ -189,7 +186,7 @@ export class Globe {
   private alerts = 0; // airports without connections or with a queue over its limit
 
   constructor(private container: HTMLElement, private airports: Airport[], countries: Country[], private cb: GlobeCallbacks,
-    private assets: WorldAssets | null, from: THREE.Vector3 | null, antialias = false) {
+    private assets: WorldAssets, from: THREE.Vector3 | null, antialias = false) {
     this.countryList = countries;
     // Keep the globe at one pixel per CSS pixel so fill-rate stays fast; MSAA is configured per WebGL context. HTML labels stay native resolution.
     this.renderer = new THREE.WebGLRenderer({ antialias, powerPreference: 'high-performance' });
@@ -199,32 +196,18 @@ export class Globe {
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 200);
     this.camera.position.copy(from ?? toVec(30, 10, 3.2));
     this.framed = !!from;
-    this.rig = assets ? this.camera.clone() : this.camera;
+    this.rig = this.camera.clone();
     this.scene.add(this.camera);
     this.controls = new OrbitControls(this.rig, this.renderer.domElement);
     Object.assign(this.controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, minDistance: MIN_DIST, maxDistance: 9 });
     this.controls.addEventListener('start', () => (this.fly = null));
     this.controls.addEventListener('change', () => (this.moved = true));
 
-    // Lighting follows the camera so the side you look at is always lit
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.9));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-    sun.position.set(-1, 1, 1.5);
-    this.camera.add(sun);
-
-    const sphere = new THREE.SphereGeometry(1, assets ? 64 : 128, assets ? 32 : 64);
-    if (assets) {
-      // The 3D world is drawn first. Then its depth is replaced by this invisible smooth sphere, so mountains never hide
-      // borders, routes or airports, while the far side of the globe still does.
-      this.earth = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }));
-      this.earth.renderOrder = 0.9;
-      this.earth.onBeforeRender = r => r.clearDepth();
-    } else {
-      const tex = new THREE.TextureLoader().load('/data/earth.jpg', () => (this.needsRender = true));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 8;
-      this.earth = new THREE.Mesh(sphere, new THREE.MeshPhongMaterial({ map: tex, shininess: 12, specular: new THREE.Color(0x223344) }));
-    }
+    // The 3D world is drawn first. Then its depth is replaced by this invisible smooth sphere, so mountains never hide
+    // borders, routes or airports, while the far side of the globe still does.
+    this.earth = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }));
+    this.earth.renderOrder = 0.9;
+    this.earth.onBeforeRender = r => r.clearDepth();
     this.scene.add(this.earth);
     const redraw = () => (this.needsRender = this.viewDirty = true);
 
@@ -235,26 +218,18 @@ export class Globe {
     this.overlayTex = new THREE.CanvasTexture(oc);
     this.overlayTex.colorSpace = THREE.SRGBColorSpace;
     this.overlayTex.anisotropy = 1;
-    if (assets) {
-      const map = new OffscreenCanvas(STATUS_W, STATUS_H), tex = new THREE.CanvasTexture(map);
-      tex.format = THREE.RGFormat; // red: status, green: ownership only (including mipmaps)
-      tex.wrapS = THREE.RepeatWrapping;
-      this.status = { map, tex };
-      this.world = new World(this.renderer, this.scene, assets, this.overlayTex, tex, redraw); // colours the terrain itself with the overlay
-    } else {
-      this.tiles = new TileLayer(this.scene, redraw);
-      const overlay = new THREE.Mesh(new THREE.SphereGeometry(1.0015, 128, 64),
-        new THREE.MeshBasicMaterial({ map: this.overlayTex, transparent: true, depthWrite: false }));
-      overlay.renderOrder = 1;
-      this.scene.add(overlay);
-    }
+    const map = new OffscreenCanvas(STATUS_W, STATUS_H), tex = new THREE.CanvasTexture(map);
+    tex.format = THREE.RGFormat; // red: status, green: ownership only (including mipmaps)
+    tex.wrapS = THREE.RepeatWrapping;
+    this.status = { map, tex };
+    this.world = new World(this.renderer, this.scene, assets, this.overlayTex, tex, redraw); // colours the terrain itself with the overlay
 
     const bucketVerts: number[][] = Array.from({ length: BORDER_COLS * BORDER_ROWS }, () => []);
     this.borderMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
     for (const country of countries) {
       const runs: [number, number, number][] = [];
       for (const ring of country.rings) {
-        const raw = ring.map(([lon, lat]) => toVec(lat, lon, this.radiusAt(lat, lon, 1.0015)));
+        const raw = ring.map(([lon, lat]) => toVec(lat, lon, this.radiusAt(lat, lon)));
         const pts = simplifyRing(raw, BORDER_TOL_SQ);
         for (let k = 1; k < pts.length; k++) {
           const p0 = pts[k - 1], p1 = pts[k];
@@ -301,14 +276,6 @@ export class Globe {
     });
     this.idMap = ictx.getImageData(0, 0, ID_W, ID_H).data;
 
-    // Atmosphere rim glow
-    const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(1.08, 64, 32), new THREE.ShaderMaterial({
-      side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
-      vertexShader: 'varying vec3 vN; void main(){ vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'varying vec3 vN; void main(){ float i = pow(max(0.0, 0.62 - dot(vN, vec3(0,0,1.0))), 2.5); gl_FragColor = vec4(0.35,0.65,1.0,1.0) * i * 1.6; }',
-    }));
-    if (!assets) this.scene.add(atmosphere);
-
     // Stars
     const sp = new Float32Array(1500 * 3);
     for (let i = 0; i < 1500; i++) {
@@ -320,11 +287,11 @@ export class Globe {
     this.scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.8 })));
 
     // Airports as round points with per-point size and colour
-    this.airportVecs = airports.map(a => toVec(a.lat, a.lon, this.radiusAt(a.lat, a.lon, 1.003)));
+    this.airportVecs = airports.map(a => toVec(a.lat, a.lon, this.radiusAt(a.lat, a.lon)));
     const ap = new Float32Array(airports.length * 3);
     this.airportVecs.forEach((v, i) => ap.set([v.x, v.y, v.z], i * 3));
     // Facing roughly south, towards the leaning camera, each turned a little differently
-    if (assets) this.headings = this.airportVecs.map((v, i) => {
+    this.headings = this.airportVecs.map((v, i) => {
       const up = v.clone().normalize(), south = new THREE.Vector3(0, -1, 0).addScaledVector(up, up.y).normalize();
       return south.applyAxisAngle(up, (((i * 0.618) % 1) - 0.5) * 1.1);
     });
@@ -425,28 +392,26 @@ export class Globe {
     window.removeEventListener('keydown', this.keyDown);
     window.removeEventListener('keyup', this.keyUp);
     window.removeEventListener('blur', this.releaseKeys);
-    this.tiles?.dispose();
-    this.world?.dispose();
+    this.world.dispose();
     for (const b of this.borderBuckets) b.mesh.geometry.dispose();
     this.borderMat.dispose();
     this.smaaPass?.dispose();
     this.smaaTarget?.dispose();
     this.renderer.dispose();
-    this.renderer.forceContextLoss(); // switching the map style or MSAA makes a new context; browsers allow only a few at once
+    this.renderer.forceContextLoss(); // switching MSAA makes a new context; browsers allow only a few at once
     this.container.innerHTML = '';
   }
 
-  /** Where the camera is, to continue there with another map style. */
+  /** Where the camera is, to continue there in a new Globe. */
   get viewpoint(): THREE.Vector3 { return this.rig.position.clone(); }
 
-  /** Radius for things lying on the ground: draped over the 3D terrain, or a fixed height above the smooth satellite globe. */
-  private radiusAt(lat: number, lon: number, flat: number) { return this.assets ? 1.0004 + this.assets.riseAt(lat, lon) : flat; }
+  /** Radius for things lying on the ground: draped over the 3D terrain. */
+  private radiusAt(lat: number, lon: number) { return 1.0004 + this.assets.riseAt(lat, lon); }
 
-  private tilt(dist: number) { return this.world ? MAX_TILT * (1 - THREE.MathUtils.smoothstep(dist, FRAME_MIN_DIST, TILT_FROM)) : 0; }
+  private tilt(dist: number) { return MAX_TILT * (1 - THREE.MathUtils.smoothstep(dist, FRAME_MIN_DIST, TILT_FROM)); }
 
   /** Leans the drawn camera back around the ground point the rig looks at, keeping its distance to that point. */
   private lean() {
-    if (this.camera === this.rig) return;
     const dist = this.rig.position.length(), a = this.tilt(dist) * (1 - this.introBlend);
     _v.set(1, 0, 0).applyQuaternion(this.rig.quaternion);
     _q.setFromAxisAngle(_v, a);
@@ -478,7 +443,7 @@ export class Globe {
     g.setAttribute('at', pos.clone());
     for (let k = 0; k < pos.count; k++) {
       const v = up.clone().addScaledVector(east, pos.getX(k) * RING_R).addScaledVector(north, pos.getY(k) * RING_R), { lat, lon } = toLatLon(v);
-      v.setLength(this.radiusAt(lat, lon, 1.003));
+      v.setLength(this.radiusAt(lat, lon));
       pos.setXYZ(k, v.x, v.y, v.z);
     }
     g.computeBoundingSphere();
@@ -584,7 +549,7 @@ export class Globe {
 
   /** Paints which countries are the player's (white), in reach (dark grey) or locked (black). Everything is white before the start. */
   private drawStatus(status: Map<string, string>, started: boolean) {
-    const { map, tex } = this.status!, ctx = map.getContext('2d')!;
+    const { map, tex } = this.status, ctx = map.getContext('2d')!;
     ctx.fillStyle = started ? '#000' : '#fff';
     ctx.fillRect(0, 0, STATUS_W, STATUS_H);
     if (started) {
@@ -597,7 +562,7 @@ export class Globe {
       paint('locked', '#000', 0);
     }
     tex.needsUpdate = true;
-    this.world!.setStatus((mask, w, h) => {
+    this.world.setStatus((mask, w, h) => {
       if (!started) mask.fillRect(0, 0, w, h);
       else for (const c of this.countryList) if (status.get(c.cc) === 'owned') {
         this.tracePath(mask, c, w, h);
@@ -608,7 +573,7 @@ export class Globe {
   }
 
   /** The switches in world/fx.ts changed. */
-  applyFx() { this.world?.applyFx(); this.overlayKey = ''; this.needsRender = this.viewDirty = true; }
+  applyFx() { this.world.applyFx(); this.overlayKey = ''; this.needsRender = this.viewDirty = true; }
 
   // ---------- state sync ----------
 
@@ -677,8 +642,8 @@ export class Globe {
     if (status && okey !== this.overlayKey) {
       this.overlayKey = okey;
       const skey = sim.started ? [...status.values()].join() : '';
-      if (this.world && this.statusKey !== skey) { this.statusKey = skey; this.drawStatus(status, sim.started); }
-      const dims = this.world && fxOn('locked'); // then the terrain shader shows what is locked
+      if (this.statusKey !== skey) { this.statusKey = skey; this.drawStatus(status, sim.started); }
+      const dims = fxOn('locked'); // then the terrain shader shows what is locked
       const ctx = this.overlayCtx;
       ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H);
       const colorAttrs = this.borderBuckets.map(b => b.mesh.geometry.getAttribute('color') as THREE.BufferAttribute);
@@ -709,8 +674,7 @@ export class Globe {
       const col = this.airportGeo.getAttribute('color') as THREE.BufferAttribute;
       const size = this.airportGeo.getAttribute('size') as THREE.BufferAttribute;
       const on = this.alertGeo.getAttribute('on') as THREE.BufferAttribute;
-      const models = this.world?.symbols.airports;
-      if (models) { this.airportModels = []; this.airportModelsDirty = true; }
+      this.airportModels = []; this.airportModelsDirty = true;
       this.airports.forEach((a, i) => {
         let c: THREE.Color, s: number;
         if (selEnds.has(i)) { c = C_SEL; s = 0.045; }
@@ -718,17 +682,17 @@ export class Globe {
         else if (sim.unlocked.has(i) || preview.has(i)) { c = C_UNLOCKED; s = a.large ? 0.04 : 0.032; }
         else if (upcoming.has(i)) { c = C_SOON; s = 0.03; }
         else { c = C_UNLOCKED; s = 0; this.hidden.add(i); } // owner: invisible until announced
-        const icon = models ? _c.copy(c).convertLinearToSRGB() : c; // the icon shader skips this step, too dark on the 3D world
+        const icon = _c.copy(c).convertLinearToSRGB(); // the icon shader skips this step, too dark on the 3D world
         col.setXYZ(i, icon.r, icon.g, icon.b);
         size.setX(i, s);
         on.setX(i, over.has(i) ? (over.get(i) === 'drain' ? 2 : 1) : 0);
         const open = sim.unlocked.has(i) || preview.has(i);
-        if (models && s) this.airportModels.push({
+        if (s) this.airportModels.push({
           step: airportModel(sim.gates(i).total, i, sim.buildPhase(i)), i,
           color: c, strength: c === C_ALERT ? 0.35 : open ? 0 : 0.18,
         });
       });
-      this.world?.setPorts(this.airportModels, this.airportVecs, this.headings, this.airports.length);
+      this.world.setPorts(this.airportModels, this.airportVecs, this.headings, this.airports.length);
       col.needsUpdate = true; size.needsUpdate = true; on.needsUpdate = true;
     }
 
@@ -755,17 +719,17 @@ export class Globe {
       lm.color.copy(color);
       if (selected) lm.color.lerp(C_WHITE, 0.35);
       lm.linewidth = width;
-      if (arc.edge) { const em = arc.edge.material as LineMaterial; em.linewidth = width + 2.5; }
+      (arc.edge.material as LineMaterial).linewidth = width + 2.5;
       gm.color.copy(color);
       arc.glow.visible = selected;
     }
     for (const [id, arc] of this.arcs) if (!alive.has(id)) {
       this.needsRender = true;
       this.scene.remove(arc.line, arc.glow);
-      if (arc.edge) this.scene.remove(arc.edge); // shares the geometry of the line
-      if (arc.shadow) { this.scene.remove(arc.shadow); arc.shadow.geometry.dispose(); }
+      this.scene.remove(arc.edge); // shares the geometry of the line
+      this.scene.remove(arc.shadow); arc.shadow.geometry.dispose();
       arc.line.geometry.dispose(); arc.glow.geometry.dispose();
-      for (const l of [arc.line, arc.glow, arc.edge]) (l?.material as LineMaterial | undefined)?.dispose(); // the loops share these
+      for (const l of [arc.line, arc.glow, arc.edge]) (l.material as LineMaterial).dispose(); // the loops share these
       for (const l of arc.loops) { this.scene.remove(...l.lines); l.lines[0].geometry.dispose(); }
       this.arcs.delete(id);
     }
@@ -833,17 +797,15 @@ export class Globe {
       return l;
     };
     const line = mk(2, 0.95, false);
-    let edge: Line2 | null = null, shadow: THREE.Mesh | null = null;
-    if (this.world) { // dark edge and ground shadow lift routes off the drawn world
-      const m = (line.material as LineMaterial).clone();
-      m.color.set('#06121f'); m.linewidth = 4.5;
-      edge = new Line2(line.geometry, m); edge.renderOrder = 2.4;
-      shadow = this.world.symbols.routeShadow(pts);
-      this.scene.add(edge, shadow);
-    }
+    // Dark edge and ground shadow lift routes off the drawn world
+    const dark = (line.material as LineMaterial).clone();
+    dark.color.set('#06121f'); dark.linewidth = 4.5;
+    const edge = new Line2(line.geometry, dark); edge.renderOrder = 2.4;
+    const shadow = this.world.symbols.routeShadow(pts);
+    this.scene.add(edge, shadow);
     const loops = ([0, 1] as const).map((dir): Loop => {
       const loop = this.loopPoints(pts, km, dir), g = new LineGeometry().setPositions(loop.flatMap(p => [p.x, p.y, p.z]));
-      const lines = [line, ...(edge ? [edge] : [])].map(l => {
+      const lines = [line, edge].map(l => {
         const m = new Line2(g, l.material);
         m.renderOrder = l.renderOrder; m.visible = false;
         this.scene.add(m);
@@ -851,7 +813,7 @@ export class Globe {
       });
       return { pts: loop, lines, busy: false };
     });
-    const arc: Arc = { id, a, b, pts, loops, planes: 0, trips: 0, line, glow: mk(16, this.world ? 0.14 : 0.35, true), edge, shadow };
+    const arc: Arc = { id, a, b, pts, loops, planes: 0, trips: 0, line, glow: mk(16, 0.14, true), edge, shadow };
     this.arcs.set(id, arc);
     return arc;
   }
@@ -910,7 +872,7 @@ export class Globe {
         return depth <= 0 || Math.abs(p.dot(right)) * f > hw * depth || Math.abs(y * c + z * s) * f > hh * depth;
       });
     };
-    if (this.world) while (dist < this.controls.maxDistance && outside()) dist *= 1.01;
+    while (dist < this.controls.maxDistance && outside()) dist *= 1.01;
     dist = Math.min(this.controls.maxDistance, dist);
     const instant = !this.framed;
     this.framed = true;
@@ -1040,12 +1002,12 @@ export class Globe {
     return { x: (p.x + 1) / 2 * this.w, y: (1 - p.y) / 2 * this.h };
   }
   /** 0 = flat icons, 1 = 3D models. */
-  private nearness(dist: number) { return this.world ? 1 - THREE.MathUtils.smoothstep(dist, MODELS_FULL, MODELS_FROM) : 0; }
+  private nearness(dist: number) { return 1 - THREE.MathUtils.smoothstep(dist, MODELS_FULL, MODELS_FROM); }
   /**
    * Size of the airport models relative to AIRPORT_PX, which holds at FRAME_MIN_DIST. An exponent of 1 would follow the zoom exactly.
    * Closer they grow a little slower, so neighbours move apart; further away they shrink much slower, to stay readable.
    */
-  private modelScale(dist: number) { return this.world ? ((FRAME_MIN_DIST - 1) / (dist - 1)) ** (dist < FRAME_MIN_DIST ? 0.85 : 0.55) : 1; }
+  private modelScale(dist: number) { return ((FRAME_MIN_DIST - 1) / (dist - 1)) ** (dist < FRAME_MIN_DIST ? 0.85 : 0.55); }
   /** How much further click and snap distances reach around airports whose models have grown. */
   private reach() { return Math.max(1, this.modelScale(this.rig.position.length())); }
   private facing(v: THREE.Vector3) { return v.dot(this.camera.position) > 1.0; }
@@ -1275,13 +1237,6 @@ export class Globe {
     if (this.moved || flying || steering) {
       this.moved = false;
       this.needsRender = this.viewDirty = true;
-      if (!this.intro && !this.settleAt) this.tiles?.pauseRequests();
-      // Keys can be held for long: satellite images then also load on the way
-      if (!steering || !this.settleAt) this.settleAt = this.intro ? 0 : now + 120;
-      else if (now >= this.settleAt) this.settleAt = 0;
-    } else if (this.settleAt && now >= this.settleAt) {
-      this.settleAt = 0;
-      this.needsRender = this.viewDirty = true;
     }
     if (this.viewDirty) { this.lean(); this.camera.rotateZ(-THREE.MathUtils.degToRad(16) * this.introBlend); this.camera.updateMatrixWorld(); }
     if (this.pendingHover) { this.hover(this.pendingHover); this.pendingHover = null; }
@@ -1302,8 +1257,8 @@ export class Globe {
       const col = this.planeGeo.getAttribute('color') as THREE.BufferAttribute;
       const ang = this.planeGeo.getAttribute('angle') as THREE.BufferAttribute;
       const ahead = Math.max(0, this.clock - sim.day);
-      const models = this.world?.symbols.planes;
-      if (models) for (const m of Object.values(models)) m.clear();
+      const models = this.world.symbols.planes;
+      for (const m of Object.values(models)) m.clear();
       let n = 0;
       for (const r of sim.routes) {
         const arc = this.arcs.get(r.id);
@@ -1328,18 +1283,16 @@ export class Globe {
           // Heading on screen along the direction of travel
           const s0 = this.screen(pts[i0]), x0 = s0.x, y0 = s0.y, s1 = this.screen(pts[i0 + 1]);
           const sign = back ? -1 : 1;
-          if (models) {
-            _v.set(pos.getX(n), pos.getY(n), pos.getZ(n)); // screen() used the scratch vector
-            _w.copy(pts[i0 + 1]).sub(pts[i0]).multiplyScalar(sign);
-            models[this.planeTypes.get(pid)!]?.add(_v, _w, sel ? C_SEL : C_WHITE, sel ? 0.45 : 0);
-          }
+          _v.set(pos.getX(n), pos.getY(n), pos.getZ(n)); // screen() used the scratch vector
+          _w.copy(pts[i0 + 1]).sub(pts[i0]).multiplyScalar(sign);
+          models[this.planeTypes.get(pid)!]?.add(_v, _w, sel ? C_SEL : C_WHITE, sel ? 0.45 : 0);
           ang.setX(n, Math.atan2(sign * (s1.x - x0), -sign * (s1.y - y0)));
           if (sel) col.setXYZ(n, 1, 0.82, 0.4); else col.setXYZ(n, 1, 1, 1);
           n++;
         });
         for (const l of arc.loops) for (const m of l.lines) m.visible = l.busy;
       }
-      if (models && (n > 0 || this.lastPlanes > 0)) for (const m of Object.values(models)) m.flush();
+      if (n > 0 || this.lastPlanes > 0) for (const m of Object.values(models)) m.flush();
       this.planeGeo.setDrawRange(0, n);
       if (n > 0) {
         pos.clearUpdateRanges(); pos.addUpdateRange(0, n * 3); pos.needsUpdate = true;
@@ -1350,12 +1303,12 @@ export class Globe {
       for (const v of this.bubbles.values()) if (v.pos && v.moved !== now) v.fixed = true; // landed
     }
 
-    if (this.viewDirty && this.world) this.world.update(this.camera, this.h, dist, this.introBlend);
-    this.world?.setTime(now / 1000);
+    if (this.viewDirty) this.world.update(this.camera, this.h, dist, this.introBlend);
+    this.world.setTime(now / 1000);
     const near = this.nearness(dist), size = this.modelScale(dist), grown = Math.max(1, size);
     // Planes shrink along with the airports but do not grow, so they do not cover the routes and airports
-    this.world?.symbols.setView(this.airportMat.uniforms.scale.value, near * Math.min(1, size));
-    this.world?.setPortSize(this.airportMat.uniforms.scale.value, near * size);
+    this.world.symbols.setView(this.airportMat.uniforms.scale.value, near * Math.min(1, size));
+    this.world.setPortSize(this.airportMat.uniforms.scale.value, near * size);
     this.alertMat.uniforms.px.value = 54 + 94 * near * grown;
     this.alertMat.uniforms.t.value = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : (now / 1000 / PULSE_S) % 1;
     this.airportMat.uniforms.show.value = this.planeMat.uniforms.show.value = 1 - near;
@@ -1369,7 +1322,7 @@ export class Globe {
             && _frustum.intersectsSphere(b.sphere);
         }
       }
-      if (this.world && near > 0) {
+      if (near > 0) {
         const models = this.world.symbols.airports;
         models.forEach(m => m.clear());
         _sphere.radius = 0.025;
@@ -1384,7 +1337,6 @@ export class Globe {
         this.airportModelsDirty = false;
       }
     }
-    if (this.viewDirty && !this.settleAt) this.tiles?.update(this.camera, this.h * this.renderer.getPixelRatio());
 
     // HTML overlays follow their airports; only touched when the view changed, and only changed values are written
     if (this.viewDirty) for (const [i, d] of this.labels) {

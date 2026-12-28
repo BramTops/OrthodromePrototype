@@ -64,6 +64,7 @@ Built at the project root. Type-checks, builds, headless sim test runs; verified
 
 ## Drawn 3D world (2026-12-22)
 
+- 2026-12-28, owner: satellite imagery removed completely (style toggle, `tiles.ts`, `earth.jpg`); the 3D world is the only map. Supersedes the satellite notes in this file.
 - Owner asked for the best-looking world without satellite photos, with an in-game toggle. `src/globe/world/`, data in `public/data/world` (~170 MB), rebuild steps in README.
 - `new Globe(..., assets, from)`: assets = 3D world, null = satellite. Switching rebuilds the Globe (MSAA is fixed per WebGL context) and keeps the camera.
 - 3D only: camera leans back up to 36 degrees close up (`rig` = untilted camera for controls and fly-to, `camera` = drawn). Terrain depth is replaced by a smooth sphere before borders/routes/airports, so mountains never hide them.

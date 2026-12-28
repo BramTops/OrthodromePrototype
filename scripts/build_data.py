@@ -2,7 +2,7 @@
 
 Usage: python -I scripts/build_data.py <raw_dir> <out_dir>
 """
-import csv, json, math, os, shutil, sys
+import csv, json, math, os, sys
 from collections import defaultdict
 
 RAW, OUT = sys.argv[1], sys.argv[2]
@@ -162,5 +162,4 @@ with open(os.path.join(OUT, 'airports.json'), 'w', encoding='utf-8') as f:
     json.dump(airports, f, ensure_ascii=False, separators=(',', ':'))
 with open(os.path.join(OUT, 'countries.json'), 'w', encoding='utf-8') as f:
     json.dump(list(countries.values()), f, ensure_ascii=False, separators=(',', ':'))
-shutil.copyfile(os.path.join(RAW, 'earth.jpg'), os.path.join(OUT, 'earth.jpg'))
 print(f'candidates {len(cands)}, airports {len(airports)} (large {sum(a["large"] for a in airports)}), countries {len(countries)}')
