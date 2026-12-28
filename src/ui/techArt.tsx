@@ -22,6 +22,10 @@ function plane(len: number, r: number, at: number[], sweep = 0) {
 export const ART: Record<string, ReactNode> = {
   sparrow: plane(15, 1.3, [3.8]), heron: plane(17.5, 1.3, [3.8]), pelican: plane(17, 1.7, [4]), albatross: plane(20, 1.4, [3.4, 6.6]),
   kestrel: plane(18.5, 1.7, [3.4, 6.6]), condor: plane(22, 1.5, [3.4, 6.6]), swift: plane(21, 1.8, [3.4, 6.6]), jet: plane(21.5, 1.6, [4, 7], 5), dart: plane(20, 1.8, [4.2], 4.5), titan: plane(22, 2.4, [4.6], 5),
+  alloys: line('M4 9l3-3h13l-3 3zM4 9h13v4H4zM17 9l3-3v4l-3 3M7 18l2-2h11l-2 2zM7 18h11v2.500H7z', 'M4 9h13v4H4zM7 18h11v2.500H7z'),
+  heat: line('M12 21a6 6 0 0 1-6-6c0-4 3.500-5 3-10 3 1.500 4 4 4 6 1-.5 1.500-1.500 1.500-2.500 2 1.500 3.500 4 3.500 6.500a6 6 0 0 1-6 6z', 'M12 21a3 3 0 0 1-3-3c0-2 2-2.500 2.500-5 2 1 3.500 3 3.500 5a3 3 0 0 1-3 3z'),
+  ils: line('M3 20h18M20 4L7 16M7 16l1.500-4M7 16l4.200-.8M14 20l1-3M10 20l.5-1', ''),
+  containers: line('M3 6h13l5 5v8H3zM8 6v13M13 6v13M3 19h18', 'M3 6h13l5 5v8H3z'),
   tuning: line('M14.5 6.5a4.5 4.5 0 0 0-6 5.6L3.5 17a2.1 2.1 0 0 0 3 3l5-5a4.5 4.5 0 0 0 5.6-6l-2.8 2.8-2.6-.4-.4-2.6z'),
   turbine: line('M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 9.5V3.5M14.2 10.8l5.2-3M14.2 13.2l5.2 3M12 14.5v6M9.8 13.2l-5.2 3M9.8 10.8l-5.2-3', 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z'),
   efficiency: line('M12 3c4 4.8 6 7.8 6 11a6 6 0 0 1-12 0c0-3.200 2-6.200 6-11zM9.500 14.500l2 2 3.500-4', 'M12 3c4 4.800 6 7.800 6 11a6 6 0 0 1-12 0c0-3.200 2-6.200 6-11z'),

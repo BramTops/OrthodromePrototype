@@ -57,15 +57,15 @@ export interface AircraftType {
 
 /** In the order planes are upgraded in; the runway they need must never go down (Sim.runwayExtension). Each needs a model in globe/world/models.ts. */
 export const AIRCRAFT: AircraftType[] = [
-  { id: 'sparrow', name: 'Sparrow 20', seats: 21, speed: 280, range: 1500, runway: 900, costPerKm: 1.45, price: 30_000 },
-  { id: 'heron', name: 'Heron 28', seats: 32, speed: 330, range: 2400, runway: 1200, costPerKm: 2.1, price: 60_000 },
+  { id: 'sparrow', name: 'Sparrow 21', seats: 21, speed: 280, range: 1500, runway: 900, costPerKm: 1.45, price: 30_000 },
+  { id: 'heron', name: 'Heron 32', seats: 32, speed: 330, range: 2400, runway: 1200, costPerKm: 2.1, price: 60_000 },
   { id: 'pelican', name: 'Pelican 44', seats: 44, speed: 430, range: 2800, runway: 1400, costPerKm: 2.9, price: 95_000 },
   { id: 'albatross', name: 'Albatross 60', seats: 60, speed: 480, range: 5500, runway: 1800, costPerKm: 4.0, price: 150_000 },
-  { id: 'kestrel', name: 'Kestrel 70', seats: 70, speed: 540, range: 3000, runway: 1800, costPerKm: 4.6, price: 200_000 },
-  { id: 'condor', name: 'Condor 95', seats: 95, speed: 560, range: 8000, runway: 2100, costPerKm: 6.3, price: 275_000 },
+  { id: 'kestrel', name: 'Kestrel 70', seats: 70, speed: 600, range: 3000, runway: 1800, costPerKm: 4.2, price: 200_000 },
+  { id: 'condor', name: 'Condor 95', seats: 95, speed: 600, range: 8000, runway: 2100, costPerKm: 6.3, price: 275_000 },
   { id: 'swift', name: 'Swift 100', seats: 100, speed: 650, range: 4500, runway: 2100, costPerKm: 6.0, price: 340_000 },
   { id: 'arrow', name: 'Arrow 110', seats: 110, speed: 850, range: 7000, runway: 2500, costPerKm: 7.2, price: 480_000 },
-  { id: 'dart', name: 'Dart 150', seats: 150, speed: 830, range: 5000, runway: 2500, costPerKm: 8.7, price: 760_000 },
+  { id: 'dart', name: 'Dart 150', seats: 150, speed: 850, range: 5000, runway: 2500, costPerKm: 8.7, price: 760_000 },
   { id: 'titan', name: 'Titan 300', seats: 300, speed: 900, range: 11000, runway: 2500, costPerKm: 16.5, price: 1_700_000 },
 ];
 
@@ -93,23 +93,25 @@ export interface Research {
 
 export const RESEARCH: Research[] = [
   // Technology: science is the trunk, the planes branch off from it, so each plane is a choice
-  { id: 'heron', lane: 'planes', name: "Heron 28", cost: 220_000, requires: [], unlocksType: 'heron', desc: "A bigger twin with more range." },
+  { id: 'heron', lane: 'planes', name: "Heron 32", cost: 220_000, requires: [], unlocksType: 'heron', desc: "A bigger twin with more range." },
   { id: 'cabin', lane: 'planes', name: "More seats", cost: 230_000, requires: ['heron'], upgrade: 'cabin', desc: "The same cabin, with the chairs closer together." },
   { id: 'pelican', lane: 'planes', name: "Pelican 44", cost: 500_000, requires: ['pressure'], unlocksType: 'pelican', desc: "The first pressurised plane: quick, and happy on short runways." },
   { id: 'albatross', lane: 'planes', name: "Albatross 60", cost: 1_100_000, requires: ['radio'], unlocksType: 'albatross', desc: "Four engines, made to cross oceans." },
+  { id: 'kestrel', lane: 'planes', name: "Kestrel 70", cost: 1_250_000, requires: ['turbine'], unlocksType: 'kestrel', desc: "The first turboprop. An economical shuttle for busy routes with short runways." },
   { id: 'condor', lane: 'planes', name: "Condor 95", cost: 2_300_000, requires: ['tanks'], unlocksType: 'condor', desc: "The last great piston airliner. No propeller plane flies further." },
-  { id: 'kestrel', lane: 'planes', name: "Kestrel 70", cost: 1_250_000, requires: ['turbine'], unlocksType: 'kestrel', desc: "The first turboprop: a fast shuttle for short and medium distances." },
   { id: 'swift', lane: 'planes', name: "Swift 100", cost: 2_100_000, requires: ['efficiency'], unlocksType: 'swift', desc: "As fast as propellers get, and cheap to run. Not for the longest routes." },
   { id: 'jet', lane: 'planes', name: "Arrow 110", cost: 5_500_000, requires: ['swept', 'longrunway'], unlocksType: 'arrow', desc: "The first jet airliner. Fast and thirsty, and it needs long runways." },
-  { id: 'dart', lane: 'planes', name: "Dart 150", cost: 5_500_000, requires: ['bypass'], unlocksType: 'dart', desc: "A twin jet that makes money on short hops." },
+  { id: 'dart', lane: 'planes', name: "Dart 150", cost: 5_500_000, requires: ['bypass', 'longrunway'], unlocksType: 'dart', desc: "A twin jet that makes money on short hops." },
   { id: 'winglets', lane: 'planes', name: "Winglets", year: 1989, cost: 2_500_000, requires: ['dart'], demand: 0.03, perks: { cost: 0.88 }, desc: "Bent wingtips save fuel, and look good on posters." },
   { id: 'titan', lane: 'planes', name: "Titan 300", cost: 9_000_000, requires: ['winglets', 'halls'], unlocksType: 'titan', desc: "Two aisles. Wonderful when it is full, ruinous when it is not. Three hundred people at once need a big hall." },
   { id: 'composites', lane: 'planes', name: "Carbon-fibre planes", year: 2011, cost: 5_000_000, requires: ['titan'], demand: 0.06, perks: { cost: 0.87 }, desc: "Baked, not riveted. Light, and it never rusts." },
   { id: 'tuning', lane: 'science', name: "Engine tuning", cost: 180_000, requires: [], upgrade: 'tuning', desc: "More speed. On short hops that hardly gives extra flights, but it does attract people." },
   { id: 'pressure', lane: 'science', name: "Pressurised cabin", year: 1940, cost: 300_000, requires: ['tuning'], demand: 0.06, desc: "Strong engines pump air into the cabin: fly above the weather, without sore ears." },
+  { id: 'alloys', lane: 'science', name: "Light alloys", cost: 350_000, requires: ['pressure'], perks: { planePrice: 0.95 }, desc: "Lighter sheets need fewer ribs and rivets. The factory passes on the savings." },
   { id: 'radio', lane: 'science', name: "Radio beacons", year: 1946, cost: 250_000, requires: ['pressure'], perks: { routePrice: 0.85 }, desc: "New connections are quick to set up when radio marks the way." },
   { id: 'tanks', lane: 'science', name: "Extra fuel tanks", cost: 600_000, requires: ['radio'], upgrade: 'tanks', desc: "Now that planes find their way, they can go further." },
   { id: 'turbine', lane: 'science', name: "Turboprop engines", year: 1953, cost: 900_000, requires: ['tanks'], demand: 0.04, perks: { cost: 0.92 }, desc: "Fewer moving parts, hardly any vibration." },
+  { id: 'heat', lane: 'science', name: "Superalloys", cost: 450_000, requires: ['alloys', 'turbine'], perks: { retrofit: 0.85 }, desc: "Heat-resistant parts survive an overhaul. Workshops can reuse more of the old engine." },
   { id: 'efficiency', lane: 'science', name: "Fuel-saving engines", cost: 800_000, requires: ['turbine'], upgrade: 'efficiency', desc: "Hotter engines burn less fuel." },
   { id: 'swept', lane: 'science', name: "Swept wings", year: 1958, cost: 2_000_000, requires: ['efficiency'], demand: 0.04, perks: { cost: 0.93 }, desc: "Made for the speed of jets, and the older planes borrow the smooth lines." },
   { id: 'microchip', lane: 'science', name: "Computers", year: 1964, cost: 1_200_000, requires: ['swept'], demand: 0.03, perks: { turnaround: 0.95, cost: 0.96 }, desc: "As big as a room. Plans crews, fuel and bags overnight." },
@@ -124,7 +126,7 @@ export const RESEARCH: Research[] = [
   { id: 'packages', lane: 'advertising', name: "Package holidays", cost: 600_000, requires: ['television', 'tourist'], demand: 0.12, desc: "Flight, hotel and sunburn for one price." },
   { id: 'jetset', lane: 'advertising', name: "World campaign", cost: 1_300_000, requires: ['packages'], demand: 0.14, desc: "Film stars on your stairs, posters on every continent." },
   { id: 'booking', lane: 'advertising', name: "Computer booking", year: 1964, cost: 1_200_000, requires: ['jetset', 'microchip'], demand: 0.1, perks: { queue: 1.15 }, desc: "Any travel agent can book any seat within seconds." },
-  { id: 'yield', lane: 'advertising', name: "Last-minute deals", year: 1985, cost: 1_400_000, requires: ['booking'], demand: 0.09, desc: "The last seats are cheap, so none stay empty." },
+  { id: 'yield', lane: 'advertising', name: "Last-minute deals", year: 1985, cost: 950_000, requires: ['booking'], demand: 0.09, desc: "The last seats are cheap, so none stay empty." },
   { id: 'internet', lane: 'advertising', name: "Online booking", year: 1996, cost: 2_500_000, requires: ['booking'], demand: 0.15, desc: "Everybody is a travel agent now. Be ready for them." },
   { id: 'alliance', lane: 'advertising', name: "Airline alliance", year: 1997, cost: 4_000_000, requires: ['internet', 'terminals'], demand: 0.15, perks: { gatePrice: 0.8 }, desc: "Partners on every continent sell your seats, and move into your new terminal." },
   // Comfort can cost time or money
@@ -132,7 +134,7 @@ export const RESEARCH: Research[] = [
   { id: 'tourist', lane: 'comfort', name: "Economy class", year: 1952, cost: 360_000, requires: ['meals', 'cabin'], demand: 0.07, perks: { queue: 1.08 }, desc: "Flying is no longer only for the rich. Cheap tickets need more seats." },
   { id: 'movies', lane: 'comfort', name: "In-flight films", year: 1961, cost: 450_000, requires: ['tourist'], demand: 0.06, perks: { cost: 1.01 }, desc: "A projector in the aisle." },
   { id: 'lounges', lane: 'comfort', name: "Airport lounges", cost: 550_000, requires: ['movies', 'waiting'], demand: 0.04, perks: { grace: 1.25 }, desc: "A good chair in the waiting hall makes a long wait shorter." },
-  { id: 'piano', lane: 'comfort', name: "Piano bar", year: 1971, cost: 1_200_000, requires: ['lounges'], demand: 0.1, perks: { turnaround: 1.02 }, desc: "Cocktails upstairs. It fills posters more than seats, and somebody has to load the piano." },
+  { id: 'piano', lane: 'comfort', name: "Piano bar", year: 1971, cost: 700_000, requires: ['lounges'], demand: 0.1, perks: { turnaround: 1.02 }, desc: "Cocktails upstairs. It fills posters more than seats, and somebody has to load the piano." },
   { id: 'club', lane: 'comfort', name: "Frequent flyers", year: 1981, cost: 1_100_000, requires: ['lounges'], demand: 0.11, perks: { grace: 1.17 }, desc: "Who comes back gets a card, a seat in the lounge and a little more patience." },
   { id: 'mobile', lane: 'comfort', name: "Mobile boarding pass", year: 2007, cost: 1_800_000, requires: ['internet'], demand: 0.05, perks: { turnaround: 0.85 }, desc: "No paper, no counter, no queue at the counter." },
   // Buildings: what these open also has to be built, airport by airport
@@ -143,13 +145,15 @@ export const RESEARCH: Research[] = [
   { id: 'jetbridge', lane: 'terminals', name: "Jet bridges", year: 1959, cost: 750_000, requires: ['piers'], demand: 0.04, perks: { turnaround: 0.86 }, desc: "Walk on board with dry feet." },
   { id: 'halls', lane: 'terminals', name: "Departure hall", cost: 650_000, requires: ['jetbridge', 'tourist'], opens: { queue: 3 }, desc: "Built for the crowds of economy class, with a counter for every flight." },
   { id: 'terminals', lane: 'terminals', name: "Second terminal", cost: 1_200_000, requires: ['halls'], opens: { gates: 8 }, desc: "Planes all around." },
+  { id: 'containers', lane: 'terminals', name: "Baggage containers", year: 1970, cost: 950_000, requires: ['handling', 'microchip'], perks: { turnaround: 0.92 }, desc: "The bags are sorted and packed before the plane reaches the gate." },
   { id: 'peoplemover', lane: 'terminals', name: "Airport train", year: 1971, cost: 1_500_000, requires: ['terminals'], perks: { queue: 1.1 }, desc: "A little train between the terminals." },
   { id: 'concrete', lane: 'runways', name: "Paved runways", cost: 80_000, requires: [], opens: { runway: 1800 }, desc: "Concrete instead of grass and gravel." },
   { id: 'lighting', lane: 'runways', name: "Runway lights", year: 1949, cost: 160_000, requires: ['concrete'], perks: { holding: 0.95 }, desc: "A row of lamps shows the way down." },
+  { id: 'ils', lane: 'runways', name: "Instrument landing", year: 1949, cost: 320_000, requires: ['lighting', 'radio'], perks: { holding: 0.9 }, desc: "Two radio beams guide pilots down through fog, saving a trip around the airport." },
   { id: 'longrunway', lane: 'runways', name: "Long runways", cost: 500_000, requires: ['lighting'], opens: { runway: 2500 }, perks: { runwayPrice: 0.85 }, desc: "Thick enough for heavy planes, and proof against jet exhaust." },
   { id: 'radar', lane: 'runways', name: "Radar", year: 1952, cost: 480_000, requires: ['longrunway'], perks: { holding: 0.85 }, desc: "Lines planes up closer together." },
   { id: 'atc', lane: 'runways', name: "Air traffic control", year: 1958, cost: 1_100_000, requires: ['radar'], perks: { holding: 0.85 }, desc: "One controlled sky, with take-off and landing to the minute." },
-  { id: 'autoland', lane: 'runways', name: "Automatic landing", year: 1965, cost: 1_600_000, requires: ['atc', 'microchip'], perks: { holding: 0.9 }, desc: "A computer puts the wheels down before the pilots see the runway." },
+  { id: 'autoland', lane: 'runways', name: "Automatic landing", year: 1965, cost: 1_300_000, requires: ['atc', 'microchip'], perks: { holding: 0.8 }, desc: "A computer puts the wheels down before the pilots see the runway." },
 ];
 
 export const UPGRADE_EFFECT: Record<UpgradeId, { seats?: number; speed?: number; range?: number; cost?: number }> = {

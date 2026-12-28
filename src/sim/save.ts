@@ -22,13 +22,15 @@ const MIGRATIONS: ((save: any) => void)[] = [
     for (const [kind, built] of [['gates', s.gates], ['queue', s.capLevel], ['runway', s.runways]] as const) for (const v of built.values()) { // what was built brings the technology that opens it
       const tech = missingTech(s, kind, v); if (tech) s.researched.add(tech.id);
     }
-    for (const id of s.researched) for (const q of RESEARCH.find(r => r.id === id)?.requires ?? []) s.researched.add(q); // a Set also visits what is added on the way
     s.appeal = 1.005 ** (s.day / 30) * (s.era === 2 ? 2.5 : 1);
     delete s.era;
     // Room to get used to the new balance (owner): one in four travellers stays, waiting and on board
     const thin = (x: Queue | PlaneOp) => { const n = x.pax.length; x.pax = x.pax.filter((_, k) => k % 4 === 0); s.spawned -= n - x.pax.length; };
     for (const q of [...s.queues.values(), ...s.unrouted.values()]) thin(q);
     for (const op of s.planeOps.values()) { const n = op.pax.length; thin(op); if (n) op.load *= op.pax.length / n; }
+  },
+  ({ state: s }) => { // Keep existing research when prerequisites change, including Long runways for the Dart.
+    for (const id of s.researched) for (const q of RESEARCH.find(r => r.id === id)?.requires ?? []) s.researched.add(q); // a Set also visits what is added on the way
   },
 ];
 const VERSION = MIGRATIONS.length + 1;

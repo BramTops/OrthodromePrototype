@@ -333,7 +333,7 @@ Answer two questions: is routing travellers fun, and does the interface work? No
 
 ### Aircraft
 
-Current numbers: `AIRCRAFT` in `src/sim/balance.ts`. Seven propeller planes (Sparrow, Heron, Pelican, Albatross, Kestrel, Condor, Swift) and one jet (Arrow).
+Current numbers: `AIRCRAFT` in `src/sim/balance.ts`. Seven propeller planes (Sparrow, Heron, Pelican, Albatross, Kestrel, Condor, Swift) and three jets (Arrow, Dart, Titan).
 
 Planes stay on their connection and sell for 50%. A new plane includes Extra tanks when the distance needs them.
 
@@ -342,8 +342,8 @@ Planes stay on their connection and sell for 50%. A new plane includes Extra tan
 Current numbers: `RESEARCH` in `src/sim/balance.ts`. Rules (owner, 2026-12-27; tracts, fewer technologies and words 2026-12-28):
 
 - The player decides how to expand: there are almost always several useful options, none of them obvious. Steps are small, sometimes substantial, never a shock.
-- Three tracts: Technology (planes and what makes them possible), Demand (advertising and comfort) and Buildings (terminals and runways). About six choices at a time, a long way to go sideways.
-- A few technologies wait for one in another tract. Only when that explains itself: a jet needs a long runway, computer booking needs computers.
+- Three tabs: Technology (planes and what makes them possible), Demand (advertising and comfort) and Buildings (terminals and runways). About six choices at a time, a long way to go sideways.
+- A few technologies wait for one in another tab. Only when that explains itself: a jet needs a long runway, computer booking needs computers.
 - Every upgrade (planes, gates, queues, runways) has to be researched first.
 - A technology unlocks something, or raises demand everywhere together with a small operational benefit. Marketing only raises demand: profitable, but too much of it overloads the network.
 - No era effects. "Jet age" is only a label. Demand follows the average speed of the planes at an airport, the market (grows by itself) and research, all with a delay of about 30 days.

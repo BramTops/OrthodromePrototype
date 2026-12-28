@@ -244,7 +244,7 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
         </button>
       </> : <>
         <h1>Choose your home country</h1>
-        <p className="dim">Select on the globe or search below. Start in 1950 with {B.startAirports} airports, {money(B.startCash)} and the Sparrow 20.</p>
+        <p className="dim">Select on the globe or search below. Start in 1950 with {B.startAirports} airports, {money(B.startCash)} and the Sparrow 21.</p>
         <label className="field">
           <small>Your name</small>
           <input aria-label="Your name" placeholder="Enter your name..." maxLength={MAX_NAME_LEN} value={playerName}

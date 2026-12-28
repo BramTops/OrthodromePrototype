@@ -321,7 +321,7 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 /* Statistics: a fixed height, so the dialog does not jump between tabs */
 .statistics { display: flex; flex-direction: column; gap: 10px; flex: 0 1 620px; min-height: 0; }
 .statistics > .seg { flex: none; }
-.statistics > [role=tablist] button { flex: 1; padding: 7px 9px; font-weight: 600; }
+:is(.statistics, .tracts) > [role=tablist] button { flex: 1; padding: 7px 9px; font-weight: 600; }
 .statistics > p + .seg { align-self: flex-start; }
 .statistics > p { flex: none; margin: 0; color: var(--dim); font-size: 13px; }
 .statistics td { vertical-align: top; }
@@ -342,7 +342,7 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .modal.tree summary { padding-top: 10px; color: var(--dim); font-weight: 600; cursor: pointer; }
 .tech-head { margin: 0 0 6px; }
 .tech-head b { color: var(--warn); }
-.tracts { position: relative; display: grid; gap: 7px; }
+.tracts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .tract { position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr); overflow: hidden; border: 1px solid color-mix(in srgb, var(--c) 32%, #101928); border-radius: 10px; background: color-mix(in srgb, var(--c) 6%, #0c1422); }
 .tract > header { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 10px 12px; border-right: 3px solid var(--c); background: color-mix(in srgb, var(--c) 17%, #0c1422); }
 .tract > header .ico { margin: 0; font-size: 30px; color: var(--c); }
@@ -394,8 +394,6 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .tract .more.back { right: auto; left: 156px; }
 .tract .more.has { border-color: var(--c); color: var(--c); }
 .tract .more small { width: 46px; font-size: 11px; line-height: 1.2; }
-.tract-links { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
-.tract-links path { fill: none; stroke-width: 4; stroke-dasharray: 2 8; stroke-linecap: round; filter: drop-shadow(0 0 3px #000); }
 @media (max-width: 800px) { .tract { grid-template-columns: 96px minmax(0, 1fr); } .tract header p { display: none; } .tract h3 { font-size: 13px; } .tract .more.back { left: 102px; } }
 @media (prefers-reduced-motion: reduce) { .node.found .tech { animation: none; outline: 3px solid #fff; } }
 

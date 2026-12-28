@@ -19,7 +19,7 @@ const inside = (r: Research) => r.requires.map(id => byId.get(id)!).filter(q => 
 const across = (r: Research) => r.requires.map(id => byId.get(id)!).filter(q => tractOf(q) !== tractOf(r));
 
 /** Card, distance between two, and the room above the first row (for its lock). px */
-const W = 244, H = 66, DX = 298, DY = 92, TOP = 16, END = 1000; // END: empty room, so that the last cards can also be at the left
+const W = 244, H = 84, DX = 298, DY = 120, TOP = 16, END = 1000; // END: empty room, so that the last cards can also be at the left
 /** Column: right of the one before it in the row and of everything it needs in its own tract. */
 const cols = new Map<string, number>();
 function col(r: Research): number {
@@ -76,9 +76,9 @@ const OPENS: Record<AirportUpgrade, (v: number) => string> = { gates: v => `Up t
 const demandGrowth = (r: Research) => r.demand! / [...needs(r.id)].reduce((t, id) => t + (id === r.id ? 0 : byId.get(id)!.demand ?? 0), 1);
 
 /** What a technology does, in words, and the same in figures where words hide them. */
-function effects(r: Research): { text: string; exact?: string; bad?: boolean }[] {
+function effects(sim: Sim, r: Research): { text: string; exact?: string; bad?: boolean }[] {
   const t = AIRCRAFT.find(a => a.id === r.unlocksType), u = r.upgrade && UPGRADE_EFFECT[r.upgrade], list: ReturnType<typeof effects> = [];
-  if (t) list.push({ text: `${t.seats} seats · ${t.speed} km/h` }, { text: `Flies ${num(t.range)} km` });
+  if (t) list.push({ text: `${t.seats} seats · ${t.speed} km/h` }, { text: `Flies ${num(t.range)} km` }, { text: `$${(t.costPerKm * sim.perk('cost') / t.seats).toFixed(3)} per seat-km` });
   if (u) for (const [k, does] of Object.entries(UPGRADES) as [keyof typeof UPGRADES, string][]) if (u[k]) list.push({ text: `${cap(word(u[k] - 1))} ${does}`, exact: `${k === 'cost' ? 'flying costs' : k} ${pct(u[k] - 1)}` });
   for (const [k, v] of Object.entries(r.opens ?? {}) as [AirportUpgrade, number][]) list.push({ text: OPENS[k](v) });
   if (r.demand) list.push({ text: `${cap(word(demandGrowth(r)))} raises demand`, exact: `demand ${pct(demandGrowth(r))}` });
@@ -91,10 +91,12 @@ function effects(r: Research): { text: string; exact?: string; bad?: boolean }[]
 
 function tip(sim: Sim, r: Research): string {
   const t = AIRCRAFT.find(a => a.id === r.unlocksType), after = RESEARCH.filter(q => q.requires.includes(r.id)).map(q => q.name);
-  const todo = [...needs(r.id)].map(id => byId.get(id)!).filter(n => !sim.researched.has(n.id)), does = effects(r), exact = does.flatMap(e => e.exact ?? []);
+  const cost = t && t.costPerKm * sim.perk('cost');
+  const todo = [...needs(r.id)].map(id => byId.get(id)!).filter(n => !sim.researched.has(n.id)), does = effects(sim, r), exact = does.flatMap(e => e.exact ?? []);
   return [
     r.desc + (r.year ? ` (${r.year})` : '') + '\n',
     t ? `${t.seats} seats, ${t.speed} km/h, ${num(t.range)} km range, needs ${num(t.runway)} m of runway. ${money(sim.price(t))} each` : does.map(e => e.text).join('\n'),
+    t && cost && `$${cost.toFixed(2)}/km or $${(cost / t.seats).toFixed(3)} per seat-km`,
     r.upgrade && `Fitted per plane, for ${+(sim.retrofitShare * 100).toFixed(1)}% of its price`,
     r.opens && 'Has to be built and paid per airport',
     r.demand && `Demand builds up over about ${3 * B.demandEaseDays} days. Check that you have room: it cannot be undone`,
@@ -148,7 +150,7 @@ function Tract({ tract, focus, hover, setHover, goTo }: { tract: (typeof TRACTS)
             {list.flatMap(r => inside(r).map(q => <path key={q.id + r.id} d={rail(q, r)} className={has(q.id) ? (has(r.id) ? 'done' : 'now') : ''} />))}
           </svg>
           {list.map(r => {
-            const done = has(r.id), can = open.includes(r), why = can ? sim.researchCheck(r.id) : null, does = effects(r), locks = done ? [] : across(r).filter(q => !has(q.id));
+            const done = has(r.id), can = open.includes(r), why = can ? sim.researchCheck(r.id) : null, does = effects(sim, r), locks = done ? [] : across(r).filter(q => !has(q.id));
             const opens = done ? [] : RESEARCH.filter(q => q.requires.includes(r.id) && tractOf(q) !== tract), ahead = col(r) - Math.max(...front); // steps into the future
             const state = done ? 'done' : can ? 'now' + (why ? ' poor' : '') : ahead > 2 ? 'later far' : 'later';
             const x = left(r), y = TOP + row(r) * DY, linked = hover && (r.id === hover || r.requires.includes(hover) || byId.get(hover)!.requires.includes(r.id));
@@ -160,7 +162,7 @@ function Tract({ tract, focus, hover, setHover, goTo }: { tract: (typeof TRACTS)
                   aria-label={`${r.name}, ${does.map(e => e.text).join(', ')}, ${done ? 'researched' : can ? why ?? money(r.cost) : `needs ${r.requires.filter(q => !has(q)).map(q => byId.get(q)!.name).join(' and ')} first`}`}
                   onClick={() => { if (!done) act(() => sim.research(r.id), 'research'); }}>
                   <span className="art">{ART[r.id]}</span>
-                  <span className="text"><b>{r.name}</b>{does.slice(0, 2).map(e => <small key={e.text} className={e.bad ? 'worse' : ''}>{e.text}</small>)}</span>
+                  <span className="text"><b>{r.name}</b>{does.map(e => <small key={e.text} className={e.bad ? 'worse' : ''}>{e.text}</small>)}</span>
                   <span className="price">{done ? '✓' : price(r.cost)}</span>
                 </button>
                 {locks.map(q => <button key={q.id} className="lock" style={{ '--c': tractOf(q).color } as CSSProperties} data-tip={`First research ${q.name} in ${tractOf(q).name}. Click to go there`} onClick={() => goTo(q.id)}><Lock />Needs {q.name}</button>)}
@@ -175,28 +177,16 @@ function Tract({ tract, focus, hover, setHover, goTo }: { tract: (typeof TRACTS)
   );
 }
 
-/** Lines between the tracts, only for the technology under the pointer. One that is out of sight is pointed at from the edge. */
-function CrossLinks({ hover }: { hover: string | null }) {
-  const { sim } = useGame();
-  const el = useRef<SVGSVGElement>(null);
-  const [lines, setLines] = useState<{ d: string; color: string; id: string }[]>([]);
-  useLayoutEffect(() => {
-    const r = hover && byId.get(hover), box = el.current!.getBoundingClientRect();
-    if (!r) return setLines([]);
-    const links = [...across(r).map(q => [q, r]), ...RESEARCH.filter(q => across(q).includes(r)).map(q => [r, q])];
-    setLines(links.filter(([, to]) => !sim.researched.has(to.id)).map(([from, to]) => {
-      const spot = (t: Research) => { const e = document.getElementById(`tech-${t.id}`)!, b = e.getBoundingClientRect(), v = e.closest('.trail')!.getBoundingClientRect(); return { x: Math.max(v.left + 8, Math.min(v.right - 8, b.left + b.width / 2)) - box.left, top: b.top - box.top, bottom: b.bottom - box.top }; };
-      const a = spot(from), b = spot(to), down = a.top < b.top, y1 = down ? a.bottom : a.top, y2 = down ? b.top : b.bottom, m = (y1 + y2) / 2;
-      return { id: from.id + to.id, color: tractOf(from).color, d: `M${a.x},${y1}C${a.x},${m} ${b.x},${m} ${b.x},${y2}` };
-    }));
-  }, [hover]);
-  return <svg className="tract-links" ref={el} aria-hidden>{lines.map(l => <path key={l.id} d={l.d} style={{ stroke: l.color }} />)}</svg>;
-}
-
 export function TechTree() {
   const { sim } = useGame();
+  const [tab, setTab] = useState(TRACTS[0]);
   const [hover, setHover] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string } | null>(null); // an object, so that going to the same one again works
+  function select(tract: (typeof TRACTS)[number], id?: string) {
+    setHover(null);
+    setFocus(id ? { id } : null);
+    setTab(tract);
+  }
   const f = sim.forecast(90), parts = ([['the market', f.market], ['research', f.research], ['faster planes', f.planes], ['new airports', f.airports]] as const).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
   return (
     <>
@@ -205,8 +195,14 @@ export function TechTree() {
         {parts.length > 0 && <span className="dim"> · mostly from {parts.slice(0, 2).map(([name]) => name).join(' and ')}</span>}
       </p>
       <div className={'tracts' + (hover ? ' focus' : '')}>
-        {TRACTS.map(t => <Tract key={t.id} tract={t} focus={focus && tractOf(byId.get(focus.id)!) === t ? focus : null} hover={hover} setHover={setHover} goTo={id => { setHover(null); setFocus({ id }); }} />)}
-        <CrossLinks hover={hover} />
+        <div className="seg" role="tablist" aria-label="Research">
+          {TRACTS.map(t => {
+            const count = RESEARCH.filter(r => tractOf(r) === t && !sim.researchCheck(r.id)).length;
+            return <button key={t.id} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''}
+              data-tip={`${count} affordable now`} onClick={() => select(t)}>{t.name} ({count})</button>;
+          })}
+        </div>
+        <Tract key={tab.id} tract={tab} focus={focus} hover={hover} setHover={setHover} goTo={id => select(tractOf(byId.get(id)!), id)} />
       </div>
     </>
   );
