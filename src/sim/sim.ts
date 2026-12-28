@@ -22,6 +22,7 @@ export class Sim {
   version = 0; // bumps on every change so the UI can re-render
 
   private availCache: { key: string; set: Set<string> } | null = null;
+  private routePairsCache: { ver: number; set: Set<number> } | null = null;
 
   /** `airports`: IATA codes that exist in this run (default all). */
   constructor(data: WorldData, opts: { seed?: number; airports?: string[] } = {}) {
@@ -290,10 +291,14 @@ export class Sim {
   }
   /** Cost of a new connection with its first plane: the cheapest unlocked one that can fly it. */
   connectionCost(km: number, runway = Infinity) {
-    const offers = this.unlockedTypes().map(t => this.offer(t, km, runway));
-    const plane = offers.filter(o => typeof o !== 'string').sort((x, y) => x.price - y.price)[0] ?? null;
+    let plane: Offer | null = null, shortRunway = false;
+    for (const t of this.unlockedTypes()) {
+      const o = this.offer(t, km, runway);
+      if (typeof o === 'string') { if (o === 'Runway too short') shortRunway = true; }
+      else if (!plane || o.price < plane.price) plane = o;
+    }
     const route = this.routeCost(km);
-    return { route, plane, total: route + (plane?.price ?? 0), reason: plane ? '' : offers.includes('Runway too short') ? 'Runway too short' : 'Out of range' };
+    return { route, plane, total: route + (plane?.price ?? 0), reason: plane ? '' : shortRunway ? 'Runway too short' : 'Out of range' };
   }
   /** Whether airport i can get connections: open, or announced (they start operating when it opens). */
   connectable(i: number): boolean { return this.unlocked.has(i) || this.upcoming.some(u => u.i === i); }
@@ -302,8 +307,9 @@ export class Sim {
     const dist = R.distance(this.world, a, b), c = this.connectionCost(dist, this.runway(a, b));
     const cost = c.total;
     let reason = c.reason;
+    if (this.routePairsCache?.ver !== this.version) this.routePairsCache = { ver: this.version, set: new Set(this.routes.map(r => R.pairKey(r.a, r.b))) };
     if (a === b) reason = 'Same airport';
-    else if (this.routes.some(r => R.pairKey(r.a, r.b) === R.pairKey(a, b))) reason = 'Connection exists';
+    else if (this.routePairsCache.set.has(R.pairKey(a, b))) reason = 'Connection exists';
     else if (!this.connectable(a) || !this.connectable(b)) reason = 'Airport not open yet';
     else if (!reason && this.cash < cost) reason = 'Not enough cash';
     return { ok: !reason, reason, dist, cost, route: c.route, plane: c.plane };

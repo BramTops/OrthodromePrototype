@@ -32,8 +32,10 @@ export interface Measured { pax: number; revenue: number; newPax: number; newRev
 export type Figures = [day: number, travellers: number, reputation: number, profit: number, cash: number];
 /** Travel tables between the n open airports; arrays are indexed [target * n + node], both positions in `nodes`. */
 export interface Routing {
-  nodes: number[]; index: Map<number, number>;
+  nodes: number[]; index: Map<number, number>; nodeOf: Int32Array;
   out: Edge[][]; // per node
+  outTo: number[][]; // destination node index per edge, parallel to `out`
+  outQueue: (Queue | undefined)[][]; // queue per edge, parallel to `out`
   target: Int32Array; // [destination * n + node]: where to head for: the destination, or the reachable airport closest to it (the node itself = wait here)
   base: Float32Array; // hours to the target on schedule, without queues; every hop must lower it, so nobody travels in circles
   eta: Float32Array; // expected hours to the target, with queues
@@ -126,7 +128,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     routes: [], closedAt: new Set(), planes: [], nextId: 1,
     opened: new Map(), upcoming: [], growth: 0, mustExpand: false,
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,
-    routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
+    routing: { nodes: [], index: new Map(), nodeOf: new Int32Array(), out: [], outTo: [], outQueue: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
     airSpeed: new Map(), appeal: 1, spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
     fairJourneys: 0, extraLayovers: 0, journeys: new Map(), records: {}, flown: 0,
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },

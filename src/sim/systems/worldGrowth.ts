@@ -1,7 +1,7 @@
 // The world grows by itself: airports in owned countries are announced, open on a fixed date and then build up demand.
 // Healthy queues bring the next announcement sooner. With nothing left to open the player has to pick a country.
 import { B } from '../balance.ts';
-import { allQueues, eligibleCountries, openable, pull, queueLevel, queueSoft, random } from '../rules.ts';
+import { eligibleCountries, openable, pull, queueLevel, queueSoft, random } from '../rules.ts';
 import type { SystemDef } from '../scheduler.ts';
 import type { Env } from '../state.ts';
 
@@ -17,9 +17,10 @@ export const worldGrowth: SystemDef<Env> = {
     }
     s.upcoming = s.upcoming.filter(x => x.day > s.day);
 
-    const queues = allQueues(s);
-    const bad = queues.filter(x => queueLevel(s, x, queueSoft(world, s, x.at)) === 'drain').length;
-    const pressure = Math.min(1, bad / Math.max(1, queues.length) / B.pressureShare);
+    let bad = 0, qCount = 0;
+    for (const q of s.queues.values()) { qCount++; if (queueLevel(s, q, queueSoft(world, s, q.at)) === 'drain') bad++; }
+    for (const q of s.unrouted.values()) { qCount++; if (queueLevel(s, q, queueSoft(world, s, q.at)) === 'drain') bad++; }
+    const pressure = Math.min(1, bad / Math.max(1, qCount) / B.pressureShare);
     const [fast, slow] = B.previewEvery;
     s.growth = Math.min(1, s.growth + ctx.dt / (fast + (slow - fast) * pressure));
 

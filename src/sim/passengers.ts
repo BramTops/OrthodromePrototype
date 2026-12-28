@@ -1,7 +1,7 @@
 // What a single passenger does: choose the next flight, queue, pay and arrive. Used by the systems that move passengers.
 import { B } from './balance.ts';
 import { distance, extraLayovers } from './rules.ts';
-import type { Edge, Passenger, Queue, RecordId, SimState, World } from './state.ts';
+import type { Edge, Passenger, Queue, SimState, World } from './state.ts';
 
 /** Expected hours until boarding when joining this queue now: half the time between departures, plus B.queueWeight of
  *  the time the scheduled seats need to clear the people ahead. (Seats, not measured passengers: a quiet connection is not a slow one.) */
@@ -9,20 +9,18 @@ export function waitHours(s: SimState, e: Edge): number {
   return 12 / e.freq + B.queueWeight * 24 * (s.queues.get(e.key)?.pax.length ?? 0) / e.seats;
 }
 
-/** Index of `at` and the airport to head for, in the routing tables. */
-function lookup(s: SimState, at: number, dest: number) {
-  const r = s.routing, node = r.index.get(at)!, d = r.index.get(dest)!;
-  return { node, d, target: r.target[d * r.nodes.length + node] };
-}
-
 /** The next flight with the earliest expected arrival, using the queues here as they are now; null = wait here. */
 function choose(s: SimState, at: number, dest: number): Edge | null {
-  const r = s.routing, { node, target } = lookup(s, at, dest), row = target * r.nodes.length;
+  const r = s.routing, n = r.nodes.length, node = r.nodeOf[at], d = r.nodeOf[dest], target = r.target[d * n + node];
+  if (target === node) return null;
+  const row = target * n, baseNode = r.base[row + node], edges = r.out[node], toIdx = r.outTo[node], queues = r.outQueue[node];
+  const qw24 = B.queueWeight * 24;
   let best: Edge | null = null, h = Infinity;
-  if (target !== node) for (const e of r.out[node]) {
-    const y = r.index.get(e.to)!;
-    if (r.base[row + y] >= r.base[row + node]) continue;
-    const v = waitHours(s, e) + e.h + r.eta[row + y];
+  for (let j = 0; j < edges.length; j++) {
+    const y = toIdx[j];
+    if (r.base[row + y] >= baseNode) continue;
+    const e = edges[j], q = queues[j];
+    const v = 12 / e.freq + qw24 * (q ? q.pax.length : 0) / e.seats + e.h + r.eta[row + y];
     if (v < h) { h = v; best = e; }
   }
   return best;
@@ -44,8 +42,8 @@ export function join(w: World, s: SimState, at: number, p: Passenger) { enqueue(
 export function payLeg(w: World, s: SimState, p: Passenger, at: number, to: number, km: number): number {
   let part = 1;
   if (to !== p.dest) {
-    const r = s.routing, { d, target } = lookup(s, at, p.dest);
-    const rest = r.km[target * r.nodes.length + r.index.get(to)!] + (target === d ? 0 : distance(w, r.nodes[target], p.dest));
+    const r = s.routing, n = r.nodes.length, node = r.nodeOf[at], d = r.nodeOf[p.dest], target = r.target[d * n + node];
+    const rest = r.km[target * n + r.nodeOf[to]] + (target === d ? 0 : distance(w, r.nodes[target], p.dest));
     part = km / (km + rest);
   }
   const paid = p.fare * part;
@@ -53,20 +51,53 @@ export function payLeg(w: World, s: SimState, p: Passenger, at: number, to: numb
   return paid;
 }
 
+let _recDay = NaN, _recDayR = 0, _recSameFade = 1, _recRateDays = 0;
+const round4 = (x: number) => { const y = x * 1e4, r = Math.round(y); return Math.abs(y - r) < 0.499 ? r / 1e4 : +x.toFixed(4); };
+const round2 = (x: number) => { const y = x * 1e2, r = Math.round(y); return Math.abs(y - r) < 0.499 ? r / 1e2 : +x.toFixed(2); };
+
 /** Adds a finished journey to the statistics. */
 function record(w: World, s: SimState, path: number[], born: number) {
   const end = path.length - 1, hours = (s.day - born) * 24, direct = distance(w, path[0], path[end]);
   let km = 0;
   for (let k = 0; k < end; k++) km += distance(w, path[k], path[k + 1]);
   s.flown += km;
-  const extra = extraLayovers(end - 1, direct);
-  if (extra) s.extraLayovers += extra / B.rateDays; else s.fairJourneys += 1 / B.rateDays;
-  const key = (path[0] < path[end] ? path : [...path].reverse()).join('-'), j = s.journeys.get(key);
-  const [rate, sum, day] = j ?? [0, 0, s.day], fade = Math.exp((day - s.day) / B.rateDays);
-  s.journeys.set(key, [+(rate * fade + 1 / B.rateDays).toFixed(4), +(sum * fade + hours / B.rateDays).toFixed(2), +s.day.toFixed(3)]);
-  const best = (id: RecordId, v: number) => { if (v > (s.records[id]?.v ?? 0)) s.records[id] = { v, path, day: s.day }; };
-  best('km', km); best('layovers', end - 1); best('hours', hours);
-  if (end > 1) best('detour', km / direct);
+  const rateDays = B.rateDays, extra = extraLayovers(end - 1, direct);
+  if (extra) s.extraLayovers += extra / rateDays; else s.fairJourneys += 1 / rateDays;
+  let key: string;
+  if (end === 1) {
+    const a = path[0], b = path[1];
+    key = a < b ? `${a}-${b}` : `${b}-${a}`;
+  } else if (end === 2) {
+    const a = path[0], b = path[1], c = path[2];
+    key = a < c ? `${a}-${b}-${c}` : `${c}-${b}-${a}`;
+  } else if (path[0] < path[end]) {
+    key = path.join('-');
+  } else {
+    key = String(path[end]);
+    for (let k = end - 1; k >= 0; k--) key += '-' + path[k];
+  }
+  if (s.day !== _recDay || rateDays !== _recRateDays) {
+    _recDay = s.day; _recRateDays = rateDays;
+    _recDayR = +s.day.toFixed(3);
+    _recSameFade = Math.exp((_recDayR - s.day) / rateDays);
+  }
+  const invRate = 1 / rateDays, j = s.journeys.get(key);
+  if (j) {
+    const fade = j[2] === _recDayR ? _recSameFade : Math.exp((j[2] - s.day) / rateDays);
+    j[0] = round4(j[0] * fade + invRate);
+    j[1] = round2(j[1] * fade + hours / rateDays);
+    j[2] = _recDayR;
+  } else {
+    s.journeys.set(key, [round4(invRate), round2(hours / rateDays), _recDayR]);
+  }
+  const rec = s.records;
+  if (km > (rec.km?.v ?? 0)) rec.km = { v: km, path, day: s.day };
+  if (end - 1 > (rec.layovers?.v ?? 0)) rec.layovers = { v: end - 1, path, day: s.day };
+  if (hours > (rec.hours?.v ?? 0)) rec.hours = { v: hours, path, day: s.day };
+  if (end > 1) {
+    const detour = km / direct;
+    if (detour > (rec.detour?.v ?? 0)) rec.detour = { v: detour, path, day: s.day };
+  }
 }
 
 /** Everybody gets off: gone when this is their destination, otherwise back in a queue. */

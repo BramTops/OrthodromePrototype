@@ -45,11 +45,21 @@ export function perk(s: SimState, p: Perk): number {
   }
   return c.by[p] ?? 1;
 }
+const OPENS: Record<AirportUpgrade, (typeof RESEARCH)[number][]> = {
+  gates: RESEARCH.filter(r => r.opens?.gates).sort((x, y) => x.opens!.gates! - y.opens!.gates!),
+  queue: RESEARCH.filter(r => r.opens?.queue).sort((x, y) => x.opens!.queue! - y.opens!.queue!),
+  runway: RESEARCH.filter(r => r.opens?.runway).sort((x, y) => x.opens!.runway! - y.opens!.runway!),
+};
 /** The technology still needed to improve an airport up to `value`; undefined when it is possible now. */
 export function missingTech(s: SimState, kind: AirportUpgrade, value: number) {
   if (value <= 0) return undefined;
-  const able = RESEARCH.filter(r => (r.opens?.[kind] ?? 0) >= value);
-  return able.some(r => s.researched.has(r.id)) ? undefined : able.sort((x, y) => x.opens![kind]! - y.opens![kind]!)[0];
+  let need: (typeof RESEARCH)[number] | undefined;
+  for (const r of OPENS[kind]) {
+    if (r.opens![kind]! < value) continue;
+    if (s.researched.has(r.id)) return undefined;
+    need ??= r;
+  }
+  return need;
 }
 /** Hours a plane with this many seats stands at a gate. */
 export function turnaround(s: SimState, seats: number): number { return (B.boardingH + B.boardingSeatH * Math.max(0, seats - 60)) * perk(s, 'turnaround'); }
@@ -72,16 +82,27 @@ export function fare(km: number): number { return B.fareBase + B.farePerKm * km;
 export function roundTrips(speed: number, km: number, ground = B.boardingH): number {
   return B.flyingHoursPerDay / (2 * (km / speed + ground));
 }
-export function aircraftType(id: string): AircraftType { return AIRCRAFT.find(t => t.id === id)!; }
+const AIRCRAFT_BY_ID = new Map(AIRCRAFT.map(t => [t.id, t]));
+export function aircraftType(id: string): AircraftType { return AIRCRAFT_BY_ID.get(id)!; }
 
+const STATS_CACHE = new Map<string, PlaneStats[]>();
+const UPGRADE_BIT: Record<UpgradeId, number> = { cabin: 1, tuning: 2, tanks: 4, efficiency: 8 };
 export function planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneStats {
-  const t = aircraftType(p.type);
-  const s = { seats: t.seats, speed: t.speed, range: t.range, costPerKm: t.costPerKm, landingFee: t.landingFee, runway: t.runway };
-  for (const u of p.upgrades) {
-    const e = UPGRADE_EFFECT[u];
-    s.seats *= e.seats ?? 1; s.speed *= e.speed ?? 1; s.range *= e.range ?? 1; s.costPerKm *= e.cost ?? 1;
+  let mask = 0;
+  for (let i = 0; i < p.upgrades.length; i++) mask |= UPGRADE_BIT[p.upgrades[i]];
+  let table = STATS_CACHE.get(p.type);
+  if (!table) STATS_CACHE.set(p.type, table = new Array(16));
+  let s = table[mask];
+  if (!s) {
+    const t = AIRCRAFT_BY_ID.get(p.type)!;
+    s = { seats: t.seats, speed: t.speed, range: t.range, costPerKm: t.costPerKm, landingFee: t.landingFee, runway: t.runway };
+    if (mask & 1) s.seats *= UPGRADE_EFFECT.cabin.seats!;
+    if (mask & 2) s.speed *= UPGRADE_EFFECT.tuning.speed!;
+    if (mask & 4) s.range *= UPGRADE_EFFECT.tanks.range!;
+    if (mask & 8) s.costPerKm *= UPGRADE_EFFECT.efficiency.cost!;
+    s.seats = Math.round(s.seats);
+    table[mask] = s;
   }
-  s.seats = Math.round(s.seats);
   return s;
 }
 
@@ -107,14 +128,31 @@ export function gateUse(s: SimState, i: number): { used: number; routes: Set<num
   }
   return { used, routes, landing, holding };
 }
+const _gateRoutes = new Set<number>(), _gateBefore = new Set<number>();
 /** Whether airport i has a gate for a plane that wants to land. A connection uses at most one gate per airport, even when
  *  others are free. First come, first served: one gate stays free for every other connection without a gate that has a
  *  plane longer in line (`since`; it may still have to finish its round). */
 export function hasGate(w: World, s: SimState, i: number, op: PlaneOp): boolean {
-  const { used, routes, holding } = gateUse(s, i), since = op.mode === 'hold' ? op.since! : Infinity;
-  const before = new Set(holding.filter(o => o.since! < since).map(o => o.route));
-  if (routes.has(op.route) || before.has(op.route)) return false;
-  return gates(w, s, i) - used > [...before].filter(r => !routes.has(r)).length;
+  const since = op.mode === 'hold' ? op.since! : Infinity;
+  let used = 0;
+  _gateRoutes.clear();
+  _gateBefore.clear();
+  for (const o of s.planeOps.values()) {
+    if (gateAt(o) === i) {
+      if (o.route === op.route) return false;
+      used++;
+      _gateRoutes.add(o.route);
+    } else if (o.mode === 'hold' && goal(o) === i && o.since! < since) {
+      if (o.route === op.route) return false;
+      _gateBefore.add(o.route);
+    }
+  }
+  const free = gates(w, s, i) - used;
+  if (free <= 0) return false;
+  if (_gateBefore.size === 0) return true;
+  let wait = 0;
+  for (const r of _gateBefore) if (!_gateRoutes.has(r)) wait++;
+  return free > wait;
 }
 /** Share of a leg left at the holding pattern. */
 export function holdShare(km: number): number { return Math.min(B.holdMaxShare, B.holdKm / km); }

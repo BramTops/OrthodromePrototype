@@ -1,5 +1,5 @@
 // Demand: how fast each open airport generates passengers and where they want to go; and the passengers themselves.
-import { airSpeed, appearing, fare, distance, market, pickWeight, planeSpeeds, ramp, random, researchDemand, spawnRate } from '../rules.ts';
+import { airSpeed, fare, distance, market, pickWeight, planeSpeeds, ramp, random, researchDemand, spawnRate } from '../rules.ts';
 import { B } from '../balance.ts';
 import { join } from '../passengers.ts';
 import type { SystemDef } from '../scheduler.ts';
@@ -33,6 +33,7 @@ export const spawn: SystemDef<Env> = {
   every: 0,
   run({ world, state: s }, ctx) {
     const gap = () => -Math.log(1 - random(s)); // random gaps (a Poisson process), so arrivals do not depend on the tick length
+    const nAirports = world.airports.length, rateDays = B.rateDays, invRate = 1 / rateDays;
     for (const [i, d] of s.spawn) {
       let left = (s.spawnLeft.get(i) ?? gap()) - d.rate * ctx.dt;
       for (; left <= 0 && d.dest.length; left += gap()) {
@@ -41,7 +42,9 @@ export const spawn: SystemDef<Env> = {
         while (lo < hi) { const mid = (lo + hi) >> 1; if (d.cum[mid] > x) hi = mid; else lo = mid + 1; }
         const dest = d.dest[lo];
         s.spawned++;
-        s.appeared.set(i * world.airports.length + dest, { rate: appearing(world, s, i, dest) + 1 / B.rateDays, day: s.day });
+        const ak = i * nAirports + dest, m = s.appeared.get(ak);
+        if (m) { m.rate = m.rate * Math.exp((m.day - s.day) / rateDays) + invRate; m.day = s.day; }
+        else s.appeared.set(ak, { rate: invRate, day: s.day });
         join(world, s, i, { dest, fare: fare(distance(world, i, dest)), queuedAt: s.day, path: [i], born: s.day });
       }
       s.spawnLeft.set(i, left);

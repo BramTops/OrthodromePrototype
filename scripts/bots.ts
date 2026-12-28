@@ -4,7 +4,12 @@
 import { AIRCRAFT, B, RESEARCH, type UpgradeId } from '../src/sim/balance.ts';
 import * as R from '../src/sim/rules.ts';
 import { Sim } from '../src/sim/sim.ts';
-import type { Queue, Route } from '../src/sim/state.ts';
+import type { Queue, Route, RouteCap } from '../src/sim/state.ts';
+
+const RESEARCH_BY_ID = new Map(RESEARCH.map(r => [r.id, r]));
+const RESEARCH_BY_NAME = new Map(RESEARCH.map(r => [r.name, r]));
+const AIRCRAFT_BY_ID = new Map(AIRCRAFT.map(a => [a.id, a]));
+interface Trip { path: number[]; km: number; rate: number }
 
 /** Chance per look at the game that it does something random instead of thinking. */
 export const LEVELS: Record<number, number> = { 1: 1, 2: 0.3, 3: 0.08, 4: 0.02, 5: 0 };
@@ -31,7 +36,13 @@ export class Bot {
   private short = new Map<number, number>(); // airport -> how often planes lately had to wait for a gate, 0..1
   private usual = new Map<number, number>(); // queue -> its average length over about a day, to see growth
   private crowded = 0; // the same for queues that overflow, over all airports
-  private seen: { day: number; list: { path: number[]; rate: number }[] } = { day: -1, list: [] }; // see trips
+  private seen: { day: number; list: Trip[]; byEdge: Map<number, { trip: Trip; idx: number }[]> } = { day: -1, list: [], byEdge: new Map() }; // see trips
+  private pathCache = new Map<string, { path: number[]; km: number }>();
+  private cacheVer = -1;
+  private cacheCap: Map<number, RouteCap> | null = null;
+  private hours = new Map<number, number>();
+  private mainGroup: number | undefined;
+  private reserveVal: number | null = null;
   private looked = 0; // day of the last search for direct connections
   private saving = false; // for research that pays more than another airport
   readonly sim: Sim;
@@ -77,17 +88,47 @@ export class Bot {
     sim.flush();
   }
 
+  private ensureCache() {
+    const { sim } = this;
+    if (this.cacheVer === sim.version && this.cacheCap === sim.state.routeCap) return;
+    this.cacheVer = sim.version;
+    this.cacheCap = sim.state.routeCap;
+    this.hours.clear();
+    for (const r of sim.routes) {
+      const rt = sim.state.routeCap.get(r.id)?.roundTrips ?? 0;
+      if (rt) {
+        const h = rt * this.stop(r);
+        this.hours.set(r.a, (this.hours.get(r.a) ?? 0) + h);
+        this.hours.set(r.b, (this.hours.get(r.b) ?? 0) + h);
+      }
+    }
+    let bestG: number | undefined, bestSz = 1;
+    for (const [g, sz] of sim.state.groups.size) if (sz > bestSz) { bestSz = sz; bestG = g; }
+    this.mainGroup = bestG;
+    this.reserveVal = null;
+  }
+
   private watch() {
     const { sim } = this, k = Math.min(1, BRAIN.every / 4);
-    for (const i of sim.unlocked) { const old = this.short.get(i) ?? 0, g = sim.gates(i); this.short.set(i, old + ((g.used >= g.total && g.holding ? 1 : 0) - old) * k); }
+    const used = new Map<number, number>(), hold = new Map<number, number>();
+    for (const op of sim.state.planeOps.values()) {
+      const at = R.gateAt(op);
+      if (at >= 0) used.set(at, (used.get(at) ?? 0) + 1);
+      else if (op.mode === 'hold') { const g = R.goal(op); hold.set(g, (hold.get(g) ?? 0) + 1); }
+    }
+    for (const i of sim.unlocked) {
+      const old = this.short.get(i) ?? 0;
+      const busy = (used.get(i) ?? 0) >= R.gates(sim.world, sim.state, i) && (hold.get(i) ?? 0) > 0;
+      this.short.set(i, old + ((busy ? 1 : 0) - old) * k);
+    }
     for (const [key, q] of sim.state.queues) { const old = this.usual.get(key) ?? 0; this.usual.set(key, old + (q.pax.length - old) * Math.min(1, BRAIN.every)); }
     this.crowded += ((sim.overflowing().size ? 1 : 0) - this.crowded) * k;
   }
 
   /** Share of the time that the gates of airport i are taken by the schedule, with `extra` more landings a day. Above about a half planes start to wait. */
   private load(i: number, extra = 0) {
-    const { sim } = this, hours = sim.routes.reduce((t, r) => t + (r.a === i || r.b === i ? (sim.state.routeCap.get(r.id)?.roundTrips ?? 0) * this.stop(r) : 0), extra * R.turnaround(sim.state, 30));
-    return hours / 24 / sim.gates(i).total;
+    this.ensureCache();
+    return ((this.hours.get(i) ?? 0) + extra * R.turnaround(this.sim.state, 30)) / 24 / R.gates(this.sim.world, this.sim.state, i);
   }
 
   /** Hours the average plane of a connection stands at a gate. */
@@ -116,7 +157,7 @@ export class Bot {
     return best;
   }
   /** The largest connected group, undefined while there is none. */
-  private main() { const g = [...this.sim.state.groups.size].sort((x, y) => y[1] - x[1])[0]; return g && g[1] > 1 ? g[0] : undefined; }
+  private main() { this.ensureCache(); return this.mainGroup; }
 
   private connect() {
     const { sim } = this, soon = sim.upcoming.filter(u => u.day - sim.day < 0.6).map(u => u.i);
@@ -133,11 +174,13 @@ export class Bot {
 
   /** Cash to keep: what the next airports will need. */
   private reserve(): number {
+    this.ensureCache();
+    if (this.reserveVal !== null) return this.reserveVal;
     const { sim } = this, main = this.main();
     const now = [...sim.unlocked].filter(i => main !== undefined && sim.state.groups.of.get(i) !== main).concat(sim.upcoming.map(u => u.i).filter(i => !sim.routes.some(r => r.a === i || r.b === i)));
     const need = now.reduce((t, i) => t + (this.link(i, true)?.cost ?? 0), 0);
     const later = need ? [] : R.openable(sim.world, sim.state, sim.ownedCountries).map(i => this.link(i, true)?.cost ?? 0).sort((x, y) => x - y);
-    return BRAIN.buffer * Math.max(need, later[Math.floor(later.length * 0.8)] ?? 100_000) + this.fund();
+    return (this.reserveVal = BRAIN.buffer * Math.max(need, later[Math.floor(later.length * 0.8)] ?? 100_000) + this.fund());
   }
 
   /** Grows with the network; not in the first weeks, when all money is needed for the first connections. */
@@ -176,9 +219,10 @@ export class Bot {
   /** Queues that are filling up, the worst first, each solved with what gives the most seats per dollar. */
   private relieve() {
     const { sim } = this;
+    const routeById = new Map(sim.routes.map(r => [r.id, r]));
     const todo: { q: Queue; r: Route; cap: number; grows: number; bad: number }[] = [];
     for (const [key, q] of sim.state.queues) {
-      const r = sim.routes.find(x => x.id === key >> 1); if (!r) continue;
+      const r = routeById.get(key >> 1); if (!r) continue;
       const cap = sim.state.routeCap.get(r.id)?.capacity ?? 0, grows = Math.max(0, q.pax.length - this.usual.get(key)!), full = (q.pax.length + BRAIN.ahead * grows) / sim.queueSoft(q.at), busy = q.joined / Math.max(1, cap);
       if (full > BRAIN.full || (busy > BRAIN.busy && full > 0.25)) todo.push({ q, r, cap, grows, bad: full + busy + 2 * q.over });
     }
@@ -204,7 +248,7 @@ export class Bot {
       const old = sim.planes.filter(p => p.route === r.id).sort((x, y) => this.seats(x, r) - this.seats(y, r))[0], rep = old && sim.replacement(old);
       if (rep && !enough && this.pays({ type: rep.type.id, upgrades: rep.upgrades }, r.dist) && (urgent || q.joined > 0.7 * cap)) offer(rep.price, this.seats({ type: rep.type.id, upgrades: rep.upgrades }, r) - this.seats(old, r), () => sim.replacePlane(old.id));
       // A way around it takes people off this connection, and off the gates at both ends
-      if (urgent || trips > 6 || this.load(tight) > 0.4) for (const o of this.bypasses(r)) if (this.fits(o.a, o.b, urgent)) {
+      if (budget > 0 && (urgent || trips > 6 || this.load(tight) > 0.4)) for (const o of this.bypasses(r, (a, b, cost) => cost <= budget && this.fits(a, b, urgent))) {
         const t = Sim.type(o.type), seats = t.seats * sim.roundTrips(t, this.dist(o.a, o.b));
         offer(o.cost, 1.5 * Math.min(o.pax, 1.2 * seats), () => sim.openRoute(o.a, o.b));
       }
@@ -249,7 +293,7 @@ export class Bot {
     const goal = this.goal(), airport = 120_000 * sim.unlocked.size / Math.max(2_000, sim.profitPerDay); // days in which one more airport pays itself back
     this.saving = false;
     if (goal && goal.days < airport) {
-      const step = this.path(goal.id).find(id => [null, 'Not enough cash'].includes(sim.researchCheck(id)))!, spare = sim.cash - this.reserve() + 0.5 * this.fund(), cost = RESEARCH.find(r => r.id === step)!.cost;
+      const step = this.path(goal.id).find(id => [null, 'Not enough cash'].includes(sim.researchCheck(id)))!, spare = sim.cash - this.reserve() + 0.5 * this.fund(), cost = RESEARCH_BY_ID.get(step)!.cost;
       if (spare > cost) { sim.research(step); sim.flush(); }
       else this.saving = cost - spare < BRAIN.patience * sim.profitPerDay;
     }
@@ -258,7 +302,7 @@ export class Bot {
 
   /** A technology and everything it still needs, in order. */
   private path(id: string): string[] {
-    const out: string[] = [], add = (x: string) => { if (this.sim.researched.has(x) || out.includes(x)) return; const r = RESEARCH.find(t => t.id === x)!; r.requires.forEach(add); out.push(x); };
+    const out: string[] = [], add = (x: string) => { if (this.sim.researched.has(x) || out.includes(x)) return; const r = RESEARCH_BY_ID.get(x)!; r.requires.forEach(add); out.push(x); };
     add(id);
     return out;
   }
@@ -269,7 +313,7 @@ export class Bot {
     // An airport that is full and may not grow: nothing else helps there for long
     for (const kind of ['gates', 'queue'] as const) {
       const stuck = [...sim.unlocked].find(i => sim.airportLock(i, kind) && (kind === 'gates' ? this.short.get(i)! > 0.3 || this.load(i) > 0.55 : sim.overflowing().has(i)));
-      if (stuck !== undefined) return { id: RESEARCH.find(r => r.name === sim.airportLock(stuck, kind))!.id, days: 0 };
+      if (stuck !== undefined) return { id: RESEARCH_BY_NAME.get(sim.airportLock(stuck, kind)!)!.id, days: 0 };
     }
     const income = Math.max(10_000, sim.state.measured.revenue), cost = sim.daily.cost, profit = Math.max(2_000, sim.profitPerDay), n = Math.max(1, sim.routes.length);
     const types = sim.unlockedTypes(), size = Math.max(...types.map(t => t.seats * t.speed)), perSeat = Math.min(...types.map(t => t.costPerKm / t.seats));
@@ -280,8 +324,11 @@ export class Bot {
     const load = sim.state.measured.pax / Math.max(1, sim.routes.reduce((t, r) => t + 2 * (sim.routeStats.get(r.id)?.capacity ?? 0), 0));
     const calm = !sim.overflowing().size && this.crowded < 0.15 && load < 0.65 && gates < 0.4;
     /** Dollars a day it saves or earns, roughly. */
+    const worthOf = new Map<string, number>();
     const worth = (r: (typeof RESEARCH)[number]): number => {
-      const t = AIRCRAFT.find(a => a.id === r.unlocksType);
+      let cached = worthOf.get(r.id);
+      if (cached !== undefined) return cached;
+      const t = r.unlocksType ? AIRCRAFT_BY_ID.get(r.unlocksType) : undefined;
       let v = 0;
       if (t) {
         const usable = sim.routes.filter(x => x.dist <= t.range && sim.runway(x.a, x.b) >= t.runway).length / n;
@@ -293,11 +340,12 @@ export class Bot {
       if (r.opens?.runway) v += income * 0.02 * short;
       const parts = { cost, turnaround: income * (0.2 + 0.4 * gates), queue: 0.1 * income, grace: 0.05 * income, drain: 0.05 * income, holding: 0.1 * gates * income, planePrice: 0.4 * profit, gatePrice: 0.2 * profit, routePrice: 0.3 * profit, runwayPrice: 0, retrofit: 0.05 * profit };
       for (const [k, m] of Object.entries(r.perks ?? {})) v += (k === 'queue' || k === 'grace' ? m - 1 : 1 - m) * parts[k as keyof typeof parts];
-      return v + (r.demand ?? 0) * income * (calm ? 0.4 : -0.3); // more people pay only while there are seats for them
+      worthOf.set(r.id, cached = v + (r.demand ?? 0) * income * (calm ? 0.4 : -0.3)); // more people pay only while there are seats for them
+      return cached;
     };
     let best: { id: string; days: number } | undefined;
     for (const r of RESEARCH) if (!sim.researched.has(r.id)) {
-      const all = this.path(r.id).map(id => RESEARCH.find(x => x.id === id)!), days = all.reduce((t, x) => t + x.cost, 0) / Math.max(1, all.reduce((t, x) => t + worth(x), 0));
+      const all = this.path(r.id).map(id => RESEARCH_BY_ID.get(id)!), days = all.reduce((t, x) => t + x.cost, 0) / Math.max(1, all.reduce((t, x) => t + worth(x), 0));
       if (days < (best?.days ?? Infinity)) best = { id: r.id, days };
     }
     return best;
@@ -306,33 +354,87 @@ export class Bot {
   /** Journeys lately (statistics screen): airports on the way and travellers a day in both directions. */
   private trips() {
     const { sim } = this;
-    if (this.seen.day === sim.day) return this.seen.list;
-    const list = [...sim.state.journeys].map(([key, [rate, , day]]) => ({ path: key.split('-').map(Number), rate: rate * Math.exp((day - sim.day) / B.rateDays) })).filter(j => j.path.length > 2 && j.rate > 0.05);
-    this.seen = { day: sim.day, list };
-    return list;
+    if (this.seen.day === sim.day) return this.seen;
+    const list: Trip[] = [], byEdge = new Map<number, { trip: Trip; idx: number }[]>();
+    const dayNow = sim.day, rateDays = B.rateDays;
+    for (const [key, [rate, , day]] of sim.state.journeys) {
+      const first = key.indexOf('-');
+      if (first === key.lastIndexOf('-')) continue; // 2-airport direct flight: path.length <= 2
+      const r = rate * Math.exp((day - dayNow) / rateDays);
+      if (r <= 0.05) continue;
+      let parsed = this.pathCache.get(key);
+      if (!parsed) {
+        const path = key.split('-').map(Number);
+        let km = 0;
+        for (let k = 1; k < path.length; k++) km += this.dist(path[k - 1], path[k]);
+        this.pathCache.set(key, parsed = { path, km });
+      }
+      const trip: Trip = { path: parsed.path, km: parsed.km, rate: r };
+      list.push(trip);
+      for (let k = 0; k < parsed.path.length - 1; k++) {
+        const ek = R.pairKey(parsed.path[k], parsed.path[k + 1]);
+        let bucket = byEdge.get(ek);
+        if (!bucket) byEdge.set(ek, bucket = []);
+        const prev = bucket[bucket.length - 1];
+        if (prev && prev.trip === trip) prev.idx = -1; // rare backtracking path uses the same edge twice
+        else bucket.push({ trip, idx: k });
+      }
+    }
+    this.seen = { day: sim.day, list, byEdge };
+    return this.seen;
   }
   /** Possible new connections that would take people off connection `r`, or off any (null), and how many a day per direction: everybody
    *  whose journey gets faster by the timetable. `km` = what they fly less. */
-  private bypasses(r: Route | null) {
-    const { sim } = this, { base, index, nodes } = sim.state.routing, n = nodes.length, all = this.trips(), pairs = new Map<string, { a: number; b: number; rate: number }>();
-    const uses = (path: number[], from = 0, to = path.length - 1) => { for (let k = from; k < to; k++) if ((path[k] === r!.a && path[k + 1] === r!.b) || (path[k] === r!.b && path[k + 1] === r!.a)) return true; return false; };
-    const list = r ? all.filter(j => uses(j.path)) : all;
-    for (const { path, rate } of list) for (let x = 0; x < path.length - 2; x++) for (let y = x + 2; y < path.length; y++) if (!r || uses(path, x, y)) {
-      const [a, b] = [path[x], path[y]].sort((p, q) => p - q), k = `${a},${b}`, old = pairs.get(k);
-      if (old) old.rate += rate; else pairs.set(k, { a, b, rate });
+  private bypasses(r: Route | null, accept?: (a: number, b: number, cost: number) => boolean) {
+    const { sim } = this, { base, nodeOf, nodes } = sim.state.routing, n = nodes.length, seen = this.trips(), pairs = new Map<number, { a: number; b: number; rate: number }>();
+    let list: Trip[];
+    if (r) {
+      const entries = seen.byEdge.get(R.pairKey(r.a, r.b)) ?? [];
+      list = entries.map(e => e.trip);
+      for (let ei = 0; ei < entries.length; ei++) {
+        const { trip: { path, rate }, idx } = entries[ei];
+        if (idx >= 0) {
+          for (let x = 0; x <= idx; x++) for (let y = Math.max(x + 2, idx + 1); y < path.length; y++) {
+            const p = path[x], q = path[y], a = p < q ? p : q, b = p < q ? q : p, k = a * 100000 + b, old = pairs.get(k);
+            if (old) old.rate += rate; else pairs.set(k, { a, b, rate });
+          }
+        } else {
+          for (let x = 0; x < path.length - 2; x++) for (let y = x + 2; y < path.length; y++) {
+            let hit = false;
+            for (let m = x; m < y; m++) if ((path[m] === r.a && path[m + 1] === r.b) || (path[m] === r.b && path[m + 1] === r.a)) { hit = true; break; }
+            if (!hit) continue;
+            const p = path[x], q = path[y], a = p < q ? p : q, b = p < q ? q : p, k = a * 100000 + b, old = pairs.get(k);
+            if (old) old.rate += rate; else pairs.set(k, { a, b, rate });
+          }
+        }
+      }
+    } else {
+      list = seen.list;
+      for (let li = 0; li < list.length; li++) {
+        const { path, rate } = list[li];
+        for (let x = 0; x < path.length - 2; x++) for (let y = x + 2; y < path.length; y++) {
+          const p = path[x], q = path[y], a = p < q ? p : q, b = p < q ? q : p, k = a * 100000 + b, old = pairs.get(k);
+          if (old) old.rate += rate; else pairs.set(k, { a, b, rate });
+        }
+      }
     }
     const out: { a: number; b: number; cost: number; type: string; pax: number; km: number }[] = [];
     for (const { a, b } of [...pairs.values()].sort((x, y) => y.rate - x.rate).slice(0, 25)) {
-      const c = sim.routeCheck(a, b), t = c.plane?.type, ia = index.get(a), ib = index.get(b);
-      if (!t || ia === undefined || ib === undefined || (!c.ok && c.reason !== 'Not enough cash')) continue;
+      const c = sim.routeCheck(a, b), t = c.plane?.type, ia = nodeOf[a], ib = nodeOf[b];
+      if (!t || ia < 0 || ib < 0 || (!c.ok && c.reason !== 'Not enough cash') || (accept && !accept(a, b, c.cost))) continue;
       const h = 24 / sim.roundTrips(t, c.dist) + B.layoverH; // half its round trip, plus the wait
       let pax = 0, km = 0;
-      for (const { path, rate } of list) {
-        const s = index.get(path[0]), e = index.get(path[path.length - 1]); if (s === undefined || e === undefined) continue;
-        const ab = base[ia * n + s] + base[ib * n + e], ba = base[ib * n + s] + base[ia * n + e];
+      const rowA = ia * n, rowB = ib * n;
+      for (let li = 0; li < list.length; li++) {
+        const { path, km: pathKm, rate } = list[li];
+        const p0 = path[0], pEnd = path[path.length - 1];
+        const s = nodeOf[p0], e = nodeOf[pEnd]; if (s < 0 || e < 0) continue;
+        const ab = base[rowA + s] + base[rowB + e], ba = base[rowB + s] + base[rowA + e];
         if (Math.min(ab, ba) + h >= base[e * n + s]) continue;
-        const [p, q] = ab < ba ? [a, b] : [b, a], way = (x: number, y: number) => (x === y ? 0 : this.dist(x, y) * 1.1);
-        pax += rate / 2; km += rate * (path.slice(1).reduce((t2, x, k) => t2 + this.dist(path[k], x), 0) - way(path[0], p) - way(q, path[path.length - 1]));
+        const p = ab < ba ? a : b, q = ab < ba ? b : a;
+        const d1 = p0 === p ? 0 : this.dist(p0, p) * 1.1;
+        const d2 = q === pEnd ? 0 : this.dist(q, pEnd) * 1.1;
+        pax += rate / 2; km += rate * (pathKm - d1 - d2);
       }
       out.push({ a, b, cost: c.cost, type: t.id, pax, km });
     }
@@ -344,9 +446,9 @@ export class Bot {
     if (sim.day < this.looked + 1) return;
     this.looked = sim.day;
     let best: { a: number; b: number } | undefined, top = BRAIN.direct;
-    for (const o of this.bypasses(null)) {
+    for (const o of this.bypasses(null, (a, b, cost) => cost < budget && this.fits(a, b))) {
       const t = Sim.type(o.type), d = this.dist(o.a, o.b), v = o.km / 0.65 / (2 * sim.roundTrips(t, d) * d * t.seats);
-      if (v > top && o.cost < budget && this.fits(o.a, o.b)) { top = v; best = o; }
+      if (v > top) { top = v; best = o; }
     }
     if (best) { sim.openRoute(best.a, best.b); sim.flush(); }
   }
