@@ -1,8 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { RecordId } from '../sim/state';
 import { connectionUse, hubs, journeys, missingDirect, overview, type JourneyRow } from '../sim/stats';
 import { money, num } from '../sim/types';
-import { useGame } from './ctx';
+import { useGame, useShown } from './ctx';
 import { Modal, SortTable } from './dialogs';
 
 const MAX_ROWS = 100; // a big network has thousands of pairs, too many to draw 5 times a second
@@ -13,19 +13,18 @@ const hours = (h: number) => (h < 48 ? `${h.toFixed(1)} h` : `${(h / 24).toFixed
 
 const TABS = { overview: 'Overview', journeys: 'Journeys', missing: 'Missing direct flights', hubs: 'Hubs', connections: 'Connections', records: 'Records' };
 type Tab = keyof typeof TABS;
-let lastTab: Tab = 'overview'; // kept while the dialog is closed
 
 /** Everything about how people travel through the network. Rows show the thing they are about on the globe. */
 export function StatsDialog() {
   const { sim, setDialog } = useGame();
-  const [tab, setTab] = useState(lastTab);
+  const [tab, setTab] = useShown<Tab>(sim, 'stats.tab', 'overview', t => t in TABS);
   const rows = useMemo(() => journeys(sim), [sim, sim.version]);
   const Body = { overview: Overview, journeys: Journeys, missing: Missing, hubs: Hubs, connections: Connections, records: Records }[tab];
   return (
     <Modal wide title="Statistics" onClose={() => setDialog(null)}>
       <div className="statistics">
         <div className="seg" role="tablist">{(Object.keys(TABS) as Tab[]).map(t => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => { lastTab = t; setTab(t); }}>{TABS[t]}</button>))}</div>
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{TABS[t]}</button>))}</div>
         <Body rows={rows} />
       </div>
     </Modal>
@@ -75,7 +74,7 @@ function Journeys({ rows }: { rows: JourneyRow[] }) {
   return (
     <>
       <p>Who travels where and how, both directions together, average of the last 5 days. Click one to see it on the globe.{rows.length > MAX_ROWS && ` Showing ${MAX_ROWS} of ${num(rows.length)}.`}</p>
-      <SortTable rows={rows} max={MAX_ROWS} initial="rate" rowKey={r => r.key} empty="Nobody has arrived yet" onRow={r => show({ kind: 'journey', path: r.paths[0].path })} cols={[
+      <SortTable id="journeys" rows={rows} max={MAX_ROWS} initial="rate" rowKey={r => r.key} empty="Nobody has arrived yet" onRow={r => show({ kind: 'journey', path: r.paths[0].path })} cols={[
         { key: 'pair', label: 'Between', value: r => name([r.a, r.b]), render: r => <div className="row-label" data-tip={`${sim.airports[r.a].name} – ${sim.airports[r.b].name}`}>{iata(r.a)} <span className="dim">–</span> {iata(r.b)}<small>{num(r.km)} km</small></div> },
         { key: 'path', label: 'Path', title: 'The most used one first', value: r => name(r.paths[0].path), render: r => { const others = r.paths.slice(1).filter(p => p.rate / r.rate >= 0.01); return (
           <div className="row-label">{r.paths[0].path.length > 2 ? `via ${name(r.paths[0].path.slice(1, -1))}` : 'direct'}
@@ -103,13 +102,13 @@ export function BuildDirect({ a, b }: { a: number; b: number }) {
 
 function Missing({ rows }: { rows: JourneyRow[] }) {
   const { sim } = useGame();
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useShown(sim, 'missing.all', false);
   const show = useShow(), iata = (i: number) => sim.airports[i].iata;
   return (
     <>
       <p>Pairs without a connection of their own. A direct flight frees the seats these people take up elsewhere, for others who are waiting.</p>
       <div className="seg">{[false, true].map(v => <button key={String(v)} className={all === v ? 'on' : ''} onClick={() => setAll(v)}>{v ? 'All' : 'In reach of your planes'}</button>)}</div>
-      <SortTable rows={missingDirect(sim, rows, all, MAX_ROWS)} initial="freed" rowKey={r => r.key} empty="Nobody with a layover could fly direct with your planes" onRow={r => show({ kind: 'journey', path: r.paths[0].path })} cols={[
+      <SortTable id="missing" rows={missingDirect(sim, rows, all, MAX_ROWS)} initial="freed" rowKey={r => r.key} empty="Nobody with a layover could fly direct with your planes" onRow={r => show({ kind: 'journey', path: r.paths[0].path })} cols={[
         { key: 'pair', label: 'Between', value: r => `${iata(r.a)}${iata(r.b)}`, render: r => <div className="row-label" data-tip={`${sim.airports[r.a].name} – ${sim.airports[r.b].name}`}>{iata(r.a)} <span className="dim">–</span> {iata(r.b)}<small>now via {r.paths[0].path.slice(1, -1).map(iata).join(' – ')}</small></div> },
         { key: 'km', label: 'Distance', num: true, value: r => r.km, render: r => `${num(r.km)} km` },
         { key: 'freed', label: 'Seats freed', title: 'Seats per day on your other connections if all of them flew direct', num: true, value: r => r.freed, render: r => `${perDay(r.freed)}/d` },
@@ -128,7 +127,7 @@ function Hubs({ rows }: { rows: JourneyRow[] }) {
   return (
     <>
       <p>Where people change planes. They fill up the queues of an airport that is not where they want to be.</p>
-      <SortTable rows={hubs(sim, rows)} initial="changing" rowKey={r => r.i} onRow={r => show({ kind: 'airport', i: r.i })} cols={[
+      <SortTable id="hubs" rows={hubs(sim, rows)} initial="changing" rowKey={r => r.i} onRow={r => show({ kind: 'airport', i: r.i })} cols={[
         { key: 'ap', label: 'Airport', value: r => sim.airports[r.i].iata, render: r => <div className="row-label" data-tip={sim.airports[r.i].name}>{sim.airports[r.i].iata} <span className="dim">{sim.airports[r.i].shortName}</span></div> },
         { key: 'changing', label: 'Changing planes', num: true, value: r => r.changing, render: r => `${perDay(r.changing)}/d` },
         { key: 'ends', label: 'Starting or ending here', num: true, value: r => r.ends, render: r => `${perDay(r.ends)}/d` },
@@ -144,7 +143,7 @@ function Connections({ rows }: { rows: JourneyRow[] }) {
   return (
     <>
       <p>Which connections carry people on their way to somewhere else. A full one with many of them needs relief: a direct flight around it.</p>
-      <SortTable rows={connectionUse(sim, rows)} initial="share" rowKey={u => u.r.id} empty="No connections yet" onRow={u => show({ kind: 'route', id: u.r.id })} cols={[
+      <SortTable id="connections" rows={connectionUse(sim, rows)} initial="share" rowKey={u => u.r.id} empty="No connections yet" onRow={u => show({ kind: 'route', id: u.r.id })} cols={[
         { key: 'route', label: 'Connection', value: u => `${iata(u.r.a)}-${iata(u.r.b)}`, render: u => <div className="row-label">{iata(u.r.a)} <span className="dim">–</span> {iata(u.r.b)}</div> },
         { key: 'pax', label: 'Passengers', num: true, value: u => u.pax, render: u => `${perDay(u.pax)}/d` },
         { key: 'load', label: 'Seats filled', title: 'Passengers compared with the scheduled seats', num: true, value: u => u.load, render: u => <Share v={Math.min(1, u.load)} /> },

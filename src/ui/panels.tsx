@@ -4,7 +4,7 @@ import { money, num } from '../sim/types';
 import type { Sim } from '../sim/sim';
 import type { Route } from '../sim/state';
 import { airportBars, Bar, BARS, destinationBars, Num, routeBars, SpecBar, type QueueRow, type Spec } from './Bar';
-import { useGame } from './ctx';
+import { useGame, useShown } from './ctx';
 import { Graph, SERIES } from './Graph';
 import { FX, fxOn, isQuality, setFx, setQuality, type FxId } from '../globe/world/fx';
 import { range } from './metrics';
@@ -15,6 +15,7 @@ import { AirportIcon, DestinationIcon, ExpandIcon, LayersIcon, ResearchIcon, Rou
 export const SPEEDS = [0, 1, 2, 5, 10, 30, 60]; // keys: Space pauses, 1-6 pick the non-zero speeds
 
 export type ListId = 'routes' | 'airports' | 'destinations';
+export const isList = (id: string) => id in KIND;
 export type MapView = 'world' | 'satellite';
 export type AaMode = 'off' | 'msaa' | 'smaa';
 
@@ -36,8 +37,8 @@ export function BottomBar(p: { speed: number; slow: boolean; setSpeed(s: number)
     { kind: 'stats', icon: <StatsIcon />, title: 'Statistics' },
   ] as const;
   const profit = sim.profitPerDay;
-  const [graphs, setGraphs] = useState<number[]>([]); // indices in SERIES
-  const [days, setDays] = useState(30);
+  const [graphs, setGraphs] = useShown<number[]>(sim, 'graphs', [], g => g.every(i => SERIES[i])); // indices in SERIES
+  const [days, setDays] = useShown(sim, 'graph.days', 30);
   const shown = dialog ? [] : graphs; // like the list
   const graph = (id: number) => ({
     color: SERIES[id].color, on: shown.includes(id),
@@ -143,18 +144,18 @@ function Stat({ label, value, tone = '', title, graph, children }: { label: stri
 }
 
 const KIND = { routes: 'route', airports: 'airport', destinations: 'destination' } as const;
-const lastBar: Record<ListId, string> = { routes: 'thr', airports: 'queue', destinations: 'queue' }; // kept while a list is closed
+const FIRST_BAR: Record<ListId, string> = { routes: 'thr', airports: 'queue', destinations: 'queue' };
 
 /** One list, above its dock. Shows one of its title-card bars, picked with the toggle in the header. */
 function ListPopout({ id, icon, title, count, onClose }: { id: ListId; icon: ReactNode; title: string; count: number; onClose(): void }) {
-  const [bar, setBar] = useState(lastBar[id]);
+  const [bar, setBar] = useShown(useGame().sim, `bar.${id}`, FIRST_BAR[id], v => BARS[KIND[id]].some(b => b.id === v));
   const Table = { routes: RoutesTable, airports: AirportsTable, destinations: DestinationsTable }[id];
   return (
     <div className="panel left pane">
       <div className="panel-head">
         <h3>{icon}{title} <span className="dim">{count}</span></h3>
         <div className="seg mini" data-tip="Bar shown in the list">
-          {BARS[KIND[id]].map(b => <button key={b.id} className={bar === b.id ? 'on' : ''} onClick={() => { lastBar[id] = b.id; setBar(b.id); }}>{b.label}</button>)}
+          {BARS[KIND[id]].map(b => <button key={b.id} className={bar === b.id ? 'on' : ''} onClick={() => setBar(b.id)}>{b.label}</button>)}
         </div>
         <button className="icon" data-tip="Close" aria-label="Close" onClick={onClose}>✕</button>
       </div>
@@ -173,7 +174,7 @@ function barCol<T>(bar: string, spec: (r: T) => Spec[]): Col<T> {
 function RoutesTable({ bar }: { bar: string }) {
   const { sim, sel, select } = useGame();
   const ap = sim.airports;
-  return <SortTable<Route> rows={sim.routes} initial="bar" rowKey={r => r.id} empty="No connections yet. Drag from one airport to another on the map."
+  return <SortTable<Route> id="routes" rows={sim.routes} initial="bar" rowKey={r => r.id} empty="No connections yet. Drag from one airport to another on the map."
     active={r => sel?.kind === 'route' && sel.id === r.id} onRow={r => select({ kind: 'route', id: r.id })} cols={[
       { key: 'route', label: 'Connection', value: r => `${ap[r.a].iata}-${ap[r.b].iata}`, render: r => (
         <div className="row-label">{ap[r.a].iata} <span className="dim">–</span> {ap[r.b].iata}
@@ -185,7 +186,7 @@ function RoutesTable({ bar }: { bar: string }) {
 function AirportsTable({ bar }: { bar: string }) {
   const { sim, sel, select } = useGame();
   const over = sim.overflowing(), opens = (i: number) => sim.upcoming.find(u => u.i === i)?.day;
-  return <SortTable<number> rows={[...sim.unlocked, ...sim.upcoming.map(u => u.i)]} initial="bar" rowKey={i => i} empty="No airports"
+  return <SortTable<number> id="airports" rows={[...sim.unlocked, ...sim.upcoming.map(u => u.i)]} initial="bar" rowKey={i => i} empty="No airports"
     active={i => sel?.kind === 'airport' && sel.i === i} alert={i => over.get(i)} onRow={i => select({ kind: 'airport', i })} cols={[
       { key: 'ap', label: 'Airport', value: i => sim.airports[i].iata, render: i => <div className="row-label" data-tip={sim.airports[i].name}>{sim.airports[i].iata} <span className="dim">{sim.airports[i].shortName}</span>{opens(i) !== undefined && <small>opens {sim.dateText(opens(i)!)}</small>}</div> },
       barCol(bar, i => airportBars(sim, i, over.get(i))),
@@ -202,7 +203,7 @@ const outgoingQueues = (sim: Sim): QueueRow[] => [...sim.unlocked].flatMap(from 
 function DestinationsTable({ bar }: { bar: string }) {
   const { sim, sel, select } = useGame();
   const ap = sim.airports, to = (r: QueueRow) => (r.to === undefined ? undefined : ap[r.to]);
-  return <SortTable<QueueRow> rows={outgoingQueues(sim)} initial="bar" rowKey={r => `${r.route}.${r.from}`} empty="No connections yet. Drag from one airport to another on the map."
+  return <SortTable<QueueRow> id="destinations" rows={outgoingQueues(sim)} initial="bar" rowKey={r => `${r.route}.${r.from}`} empty="No connections yet. Drag from one airport to another on the map."
     active={r => (r.route === undefined ? sel?.kind === 'airport' && sel.i === r.from : sel?.kind === 'route' && sel.id === r.route)} alert={r => r.level}
     onRow={r => select(r.route === undefined ? { kind: 'airport', i: r.from } : { kind: 'route', id: r.route })} cols={[
       { key: 'dest', label: 'From → to', value: r => `${ap[r.from].iata}-${to(r)?.iata ?? ''}`, render: r => (

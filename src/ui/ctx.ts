@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { Selection } from '../globe/Globe';
 import type { Sim } from '../sim/sim';
 import type { PlaneOp } from '../sim/state';
@@ -25,3 +25,10 @@ export interface Ctx {
 
 export const SimCtx = createContext<Ctx>(null!);
 export const useGame = () => useContext(SimCtx);
+
+/** Like useState, but remembered in the save. `ok` refuses a saved value this version does not know: `initial` is shown instead. */
+export function useShown<T>(sim: Sim, key: string, initial: T, ok: (v: T) => boolean = () => true): [T, (v: T) => void] {
+  const [, redraw] = useState(0);
+  const saved = sim.state.shown[key] as T | undefined;
+  return [saved !== undefined && ok(saved) ? saved : initial, v => { sim.state.shown[key] = v; redraw(n => n + 1); }];
+}

@@ -103,6 +103,7 @@ export interface SimState {
   repRate: number; // [reputation] points/day now
   over: boolean; // [reputation] reputation reached 0: the run is lost
   history: { recent: Figures[]; daily: Figures[] }; // [history] oldest first
+  shown: Record<string, unknown>; // [the UI, see useShown] what the player last had on screen: sort orders, tabs. The sim never reads it
 }
 
 function newRunId(): string {
@@ -128,7 +129,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     journeys: new Map(), records: {}, flown: 0,
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },
     planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0, newPax: 0, newRevenue: 0 }, earned: 0, rosters: new Map(),
-    reputation: repStart, repRate: 0, over: false, history: { recent: [], daily: [] },
+    reputation: repStart, repRate: 0, over: false, history: { recent: [], daily: [] }, shown: {},
   };
 }
 

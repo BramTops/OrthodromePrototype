@@ -3,7 +3,7 @@ import { AIRCRAFT, B, RESEARCH, type AircraftType } from '../sim/balance';
 import type { Offer } from '../sim/sim';
 import { money, num } from '../sim/types';
 import { Bar } from './Bar';
-import { useGame } from './ctx';
+import { useGame, useShown } from './ctx';
 import { TrashIcon } from './icons';
 import { TechTree } from './TechTree';
 import { MAX_SAVES, type SavedRun } from './saves';
@@ -24,11 +24,11 @@ export function Modal({ title, children, onClose, wide }: { title: ReactNode; ch
 export type Col<T> = { key: string; label: string; title?: string; value(r: T): number | string; render?(r: T): ReactNode; num?: boolean };
 
 const QUEUE_ALERT = { ok: '', over: ' alert over', drain: ' alert' };
-/** Sortable table. While the pointer is over the rows their order is frozen, so live values cannot move a row away from the cursor. */
-export function SortTable<T>({ rows, cols, initial, asc, rowKey, onRow, active, alert = () => 'ok', empty, max }: {
-  rows: T[]; cols: Col<T>[]; initial: string; asc?: boolean; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): 'ok' | 'over' | 'drain' | undefined; empty?: string; max?: number /* rows shown, after sorting */;
+/** Sortable table; the save remembers its order under `id`. While the pointer is over the rows their order is frozen, so live values cannot move a row away from the cursor. */
+export function SortTable<T>({ id, rows, cols, initial, asc, rowKey, onRow, active, alert = () => 'ok', empty, max }: {
+  id: string; rows: T[]; cols: Col<T>[]; initial: string; asc?: boolean; rowKey(r: T): string | number; onRow?(r: T): void; active?(r: T): boolean; alert?(r: T): 'ok' | 'over' | 'drain' | undefined; empty?: string; max?: number /* rows shown, after sorting */;
 }) {
-  const [sort, setSort] = useState({ key: initial, desc: !asc });
+  const [sort, setSort] = useShown(useGame().sim, `sort.${id}`, { key: initial, desc: !asc }, s => cols.some(c => c.key === s.key));
   const [frozen, setFrozen] = useState<(string | number)[] | null>(null);
   const col = cols.find(c => c.key === sort.key)!;
   let sorted = [...rows].sort((a, b) => {
@@ -129,7 +129,7 @@ export function ExpandDialog() {
           {next ? `Open ${next.shortName} (${next.iata}) now` : 'Open next airport now'}</button>
         <span className="dim">Nearest countries in reach of your aircraft. Others can be unlocked from the map{sim.mustExpand && '. Your next country is free'}</span>
       </div>
-      <SortTable rows={rows} initial="km" asc rowKey={r => r.cc} onRow={r => select({ kind: 'country', cc: r.cc })} empty="No countries in reach" cols={[
+      <SortTable id="countries" rows={rows} initial="km" asc rowKey={r => r.cc} onRow={r => select({ kind: 'country', cc: r.cc })} empty="No countries in reach" cols={[
         { key: 'name', label: 'Country', value: r => r.name, render: r => <b>{r.name}</b> },
         { key: 'km', label: 'Distance', title: 'Between your nearest airport and theirs', num: true, value: r => r.km, render: r => `${num(r.km)} km` },
         { key: 'pop', label: 'Population', num: true, value: r => r.pop, render: r => `${r.pop.toFixed(1)}M` },
