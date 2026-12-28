@@ -25,7 +25,9 @@ export const worldGrowth: SystemDef<Env> = {
 
     s.mustExpand = false;
     if (s.growth < 1 && s.upcoming.length) return;
-    const next = openable(world, s, s.ownedCountries);
+    const left = openable(world, s, s.ownedCountries), at = world.airports;
+    // Each country opens its large airports before its medium ones, in random order within a size (weighted by pull)
+    const next = left.filter(i => at[i].large || !left.some(j => at[j].large && at[j].cc === at[i].cc));
     if (!next.length) {
       // Airports out of reach of every unlocked aircraft do not count as left, otherwise they would stop the world from growing
       s.mustExpand = !s.upcoming.length && eligibleCountries(world, s).size > 0;
