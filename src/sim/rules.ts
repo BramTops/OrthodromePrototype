@@ -51,8 +51,10 @@ export function missingTech(s: SimState, kind: AirportUpgrade, value: number) {
   const able = RESEARCH.filter(r => (r.opens?.[kind] ?? 0) >= value);
   return able.some(r => s.researched.has(r.id)) ? undefined : able.sort((x, y) => x.opens![kind]! - y.opens![kind]!)[0];
 }
-/** Hours a plane stands at a gate. */
-export function turnaround(s: SimState): number { return B.boardingH * perk(s, 'turnaround'); }
+/** Hours a plane with this many seats stands at a gate. */
+export function turnaround(s: SimState, seats: number): number { return (B.boardingH + B.boardingSeatH * Math.max(0, seats - 60)) * perk(s, 'turnaround'); }
+/** What one flight costs: flying and the landing fee. */
+export function flightCost(s: SimState, p: { costPerKm: number; landingFee: number }, km: number): number { return km * p.costPerKm * perk(s, 'cost') + p.landingFee; }
 /** Days a queue may overflow before it costs reputation. */
 export function graceDays(s: SimState): number { return B.overflowGraceDays * perk(s, 'grace'); }
 /** Passengers/day that really appeared at `from` for `to` lately (measured; fades between passengers). */
@@ -74,7 +76,7 @@ export function aircraftType(id: string): AircraftType { return AIRCRAFT.find(t 
 
 export function planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneStats {
   const t = aircraftType(p.type);
-  const s = { seats: t.seats, speed: t.speed, range: t.range, costPerKm: t.costPerKm, runway: t.runway };
+  const s = { seats: t.seats, speed: t.speed, range: t.range, costPerKm: t.costPerKm, landingFee: t.landingFee, runway: t.runway };
   for (const u of p.upgrades) {
     const e = UPGRADE_EFFECT[u];
     s.seats *= e.seats ?? 1; s.speed *= e.speed ?? 1; s.range *= e.range ?? 1; s.costPerKm *= e.cost ?? 1;
@@ -151,6 +153,21 @@ export function queueLevel(s: SimState, q: Queue, soft: number): 'ok' | 'over' |
 /** How far an overflow clock is towards costing reputation ('over'), or from there towards the full loss speed ('drain'), 0..1. */
 export function overflowShare(s: SimState, over: number, level: 'over' | 'drain'): number {
   return Math.max(0, Math.min(1, level === 'over' ? over / graceDays(s) : (over - graceDays(s)) / B.repRampDays));
+}
+/** Layovers more than travellers accept for this direct distance. */
+export function extraLayovers(layovers: number, km: number): number { return Math.max(0, layovers - 1 - Math.floor(km / B.fairLayoverKm)); }
+/** Reputation gained by journeys with a fair number of layovers, and lost to those with more, points/day. */
+export function journeyRep(s: SimState): { gain: number; loss: number } {
+  const n = Math.max(1, s.delivered.rate);
+  return { gain: B.repFair * s.fairJourneys / n, loss: B.repLayover * perk(s, 'drain') * s.extraLayovers / n };
+}
+/** Reputation lost to sustained overflow, points/day per airport, and the queue that has lasted longest (its connection; undefined = people without one). */
+export function queueLoss(w: World, s: SimState): Map<number, { loss: number; route?: number }> {
+  const worst = new Map<number, { over: number; route?: number }>();
+  const add = (q: Queue, route?: number) => { if (queueLevel(s, q, queueSoft(w, s, q.at)) === 'drain' && q.over > (worst.get(q.at)?.over ?? 0)) worst.set(q.at, { over: q.over, route }); };
+  for (const [key, q] of s.queues) add(q, key >> 1);
+  for (const q of s.unrouted.values()) add(q);
+  return new Map([...worst].map(([i, { over, route }]) => [i, { route, loss: B.repDrain * perk(s, 'drain') * (B.repDrainStart + (1 - B.repDrainStart) * overflowShare(s, over, 'drain')) }]));
 }
 /** Every queue, including the people waiting without a connection. */
 export function allQueues(s: SimState): Queue[] { return [...s.queues.values(), ...s.unrouted.values()]; }

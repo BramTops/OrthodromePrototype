@@ -23,7 +23,8 @@ export const B = {
   pressureShare: 0.25, // pressure is full when this share of all queues has sustained overflow
   fareBase: 60, // high fares on purpose (1950s): 1,000 km = $210. Has to cover ~2 legs per person; a bare tree of connections should still lose money
   farePerKm: 0.15,
-  boardingH: 2, // ground time per stop: half to deboard, half to board, one by one (8 real seconds at 1x)
+  boardingH: 2, // ground time per stop, at least: half to deboard, half to board, one by one (8 real seconds at 1x)
+  boardingSeatH: 0.012, // extra per seat above 60 (the Titan: 4.9 h), so big planes lose their time on short connections
   layoverH: 6, // inconvenience of one layover, in hours of travel time, on top of the real wait for the next flight
   queueWeight: 0.3, // share of the real queueing time people count on when choosing a flight; too low on purpose: they assume management will fix it soon
   flyingHoursPerDay: 16,
@@ -46,27 +47,30 @@ export const B = {
   repDrain: 48, // points/day per airport at full speed (100 to 0 in 20 real seconds at 10x); airports add up without a maximum (owner)
   repDrainStart: 0.1, // share of repDrain when the loss starts
   repRampDays: 2, // from there to full speed
-  repRecover: 1, // points/day while no queue has sustained overflow
+  repFair: 1, // points/day gained when everybody who arrives had a fair number of layovers or fewer; the only way to recover (owner: good and bad journeys have to balance)
+  fairLayoverKm: 1500, // fair is 1 layover, and 1 more for every so many km of direct distance
+  repLayover: 1, // points/day lost when everybody who arrives had 1 layover more than that; 2 more cost twice as much
   upgradeApplyFactor: 0.1, // per plane, share of plane price
 };
 
 export interface AircraftType {
   id: string; name: string; seats: number; speed: number; range: number; runway: number;
   costPerKm: number; price: number;
+  landingFee: number; // per flight. Rises much faster than the seats: on short connections it eats all the income of the largest, also when full (owner). None for small planes: with fees the first months are lost far more often
 }
 
 /** In the order planes are upgraded in; the runway they need must never go down (Sim.runwayExtension). Each needs a model in globe/world/models.ts. */
 export const AIRCRAFT: AircraftType[] = [
-  { id: 'sparrow', name: 'Sparrow 21', seats: 21, speed: 280, range: 1500, runway: 900, costPerKm: 1.45, price: 30_000 },
-  { id: 'heron', name: 'Heron 32', seats: 32, speed: 330, range: 2400, runway: 1200, costPerKm: 2.1, price: 60_000 },
-  { id: 'pelican', name: 'Pelican 44', seats: 44, speed: 430, range: 2800, runway: 1400, costPerKm: 2.9, price: 95_000 },
-  { id: 'albatross', name: 'Albatross 60', seats: 60, speed: 480, range: 5500, runway: 1800, costPerKm: 4.0, price: 150_000 },
-  { id: 'kestrel', name: 'Kestrel 70', seats: 70, speed: 600, range: 3000, runway: 1800, costPerKm: 4.2, price: 200_000 },
-  { id: 'condor', name: 'Condor 95', seats: 95, speed: 600, range: 8000, runway: 2100, costPerKm: 6.3, price: 275_000 },
-  { id: 'swift', name: 'Swift 100', seats: 100, speed: 650, range: 4500, runway: 2100, costPerKm: 6.0, price: 340_000 },
-  { id: 'arrow', name: 'Arrow 110', seats: 110, speed: 850, range: 7000, runway: 2500, costPerKm: 7.2, price: 480_000 },
-  { id: 'dart', name: 'Dart 150', seats: 150, speed: 850, range: 5000, runway: 2500, costPerKm: 8.7, price: 760_000 },
-  { id: 'titan', name: 'Titan 300', seats: 300, speed: 900, range: 11000, runway: 2500, costPerKm: 16.5, price: 1_700_000 },
+  { id: 'sparrow', name: 'Sparrow 21', seats: 21, speed: 280, range: 1500, runway: 900, costPerKm: 1.45, landingFee: 0, price: 30_000 },
+  { id: 'heron', name: 'Heron 32', seats: 32, speed: 330, range: 2400, runway: 1200, costPerKm: 2.1, landingFee: 0, price: 60_000 },
+  { id: 'pelican', name: 'Pelican 44', seats: 44, speed: 430, range: 2800, runway: 1400, costPerKm: 2.9, landingFee: 0, price: 95_000 },
+  { id: 'albatross', name: 'Albatross 60', seats: 60, speed: 480, range: 5500, runway: 1800, costPerKm: 4.0, landingFee: 450, price: 150_000 },
+  { id: 'kestrel', name: 'Kestrel 70', seats: 70, speed: 600, range: 3000, runway: 1800, costPerKm: 4.2, landingFee: 600, price: 200_000 },
+  { id: 'condor', name: 'Condor 95', seats: 95, speed: 600, range: 8000, runway: 2100, costPerKm: 6.3, landingFee: 1_500, price: 275_000 },
+  { id: 'swift', name: 'Swift 100', seats: 100, speed: 650, range: 4500, runway: 2100, costPerKm: 6.0, landingFee: 1_600, price: 340_000 },
+  { id: 'arrow', name: 'Arrow 110', seats: 110, speed: 850, range: 7000, runway: 2500, costPerKm: 7.2, landingFee: 2_000, price: 480_000 },
+  { id: 'dart', name: 'Dart 150', seats: 150, speed: 850, range: 5000, runway: 2500, costPerKm: 8.7, landingFee: 4_000, price: 760_000 },
+  { id: 'titan', name: 'Titan 300', seats: 300, speed: 900, range: 11000, runway: 2500, costPerKm: 16.5, landingFee: 30_000, price: 1_700_000 },
 ];
 
 export type UpgradeId = 'cabin' | 'tuning' | 'tanks' | 'efficiency';
@@ -103,7 +107,7 @@ export const RESEARCH: Research[] = [
   { id: 'jet', lane: 'planes', name: "Arrow 110", cost: 5_500_000, requires: ['swept', 'longrunway'], unlocksType: 'arrow', desc: "The first jet airliner. Fast and thirsty, and it needs long runways." },
   { id: 'dart', lane: 'planes', name: "Dart 150", cost: 5_500_000, requires: ['bypass', 'longrunway'], unlocksType: 'dart', desc: "A twin jet that makes money on short hops." },
   { id: 'winglets', lane: 'planes', name: "Winglets", year: 1989, cost: 2_500_000, requires: ['dart'], demand: 0.03, perks: { cost: 0.88 }, desc: "Bent wingtips save fuel, and look good on posters." },
-  { id: 'titan', lane: 'planes', name: "Titan 300", cost: 9_000_000, requires: ['winglets', 'halls'], unlocksType: 'titan', desc: "Two aisles. Wonderful when it is full, ruinous when it is not. Three hundred people at once need a big hall." },
+  { id: 'titan', lane: 'planes', name: "Titan 300", cost: 9_000_000, requires: ['winglets', 'halls'], unlocksType: 'titan', desc: "Two aisles. Wonderful when it is full, ruinous when it is not or when the flight is short. Three hundred people at once need a big hall." },
   { id: 'composites', lane: 'planes', name: "Carbon-fibre planes", year: 2011, cost: 5_000_000, requires: ['titan'], demand: 0.06, perks: { cost: 0.87 }, desc: "Baked, not riveted. Light, and it never rusts." },
   { id: 'tuning', lane: 'science', name: "Engine tuning", cost: 180_000, requires: [], upgrade: 'tuning', desc: "More speed. On short hops that hardly gives extra flights, but it does attract people." },
   { id: 'pressure', lane: 'science', name: "Pressurised cabin", year: 1940, cost: 300_000, requires: ['tuning'], demand: 0.06, desc: "Strong engines pump air into the cabin: fly above the weather, without sore ears." },

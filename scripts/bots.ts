@@ -86,9 +86,14 @@ export class Bot {
 
   /** Share of the time that the gates of airport i are taken by the schedule, with `extra` more landings a day. Above about a half planes start to wait. */
   private load(i: number, extra = 0) {
-    const { sim } = this, landings = sim.routes.reduce((t, r) => t + (r.a === i || r.b === i ? sim.state.routeCap.get(r.id)?.roundTrips ?? 0 : 0), extra);
-    return landings * R.turnaround(sim.state) / 24 / sim.gates(i).total;
+    const { sim } = this, hours = sim.routes.reduce((t, r) => t + (r.a === i || r.b === i ? (sim.state.routeCap.get(r.id)?.roundTrips ?? 0) * this.stop(r) : 0), extra * R.turnaround(sim.state, 30));
+    return hours / 24 / sim.gates(i).total;
   }
+
+  /** Hours the average plane of a connection stands at a gate. */
+  private stop(r: Route) { const c = this.sim.state.routeCap.get(r.id); return R.turnaround(this.sim.state, c?.roundTrips ? c.capacity / c.roundTrips : 30); }
+  /** Whether a plane earns money on this distance with 70% of its seats filled by people who travel two legs. */
+  private pays(t: { type: string; upgrades: UpgradeId[] }, km: number) { const s = R.planeStats(t); return 0.7 * s.seats * R.fare(2 * km) / 2 > R.flightCost(this.sim.state, s, km); }
 
   // ---------- network ----------
 
@@ -163,7 +168,7 @@ export class Bot {
 
   // ---------- capacity ----------
 
-  private seats(t: { type: string; upgrades: UpgradeId[] }, r: Route) { const s = R.planeStats(t); return s.seats * this.sim.roundTrips(s.speed, r.dist); }
+  private seats(t: { type: string; upgrades: UpgradeId[] }, r: Route) { const s = R.planeStats(t); return s.seats * this.sim.roundTrips(s, r.dist); }
 
   /** Room for the planes of one more connection at both ends. */
   private fits(a: number, b: number, urgent = false) { return Math.max(this.load(a, 2), this.load(b, 2)) < BRAIN.gates * (urgent ? 1.6 : 1); }
@@ -187,20 +192,20 @@ export class Bot {
       const options: { v: number; run(): unknown }[] = [];
       const offer = (cost: number, gain: number, run: () => unknown) => { if (cost <= budget && gain > 0) options.push({ v: Math.min(gain, need) / (cost + 10_000), run }); };
       // One gate per connection: more planes than about one per two gate times only wait for each other
-      const trips = sim.state.routeCap.get(r.id)?.roundTrips ?? 0, room = trips < (urgent ? 0.7 : 0.4) * 24 / R.turnaround(sim.state);
+      const trips = sim.state.routeCap.get(r.id)?.roundTrips ?? 0, room = trips < (urgent ? 0.7 : 0.4) * 24 / this.stop(r);
       const tight = [r.a, r.b].sort((x, y) => this.load(y) + this.short.get(y)! - this.load(x) - this.short.get(x)!)[0], jam = Math.max(this.short.get(r.a)!, this.short.get(r.b)!), enough = need <= 5 || q.joined < (jam > 0.25 ? 0.8 : 0.55) * cap; // enough seats, but they do not get to land
       const gate = sim.gateCost(tight);
       if (gate !== null && !sim.airportLock(tight, 'gates') && (this.load(tight) > 0.45 || this.short.get(tight)! > 0.3)) offer(gate, need, () => sim.addGate(tight));
       if (room && !enough) for (const t of sim.unlockedTypes()) {
-        const o = sim.offer(t, r.dist, sim.runway(r.a, r.b)), trip = sim.roundTrips(t.speed, r.dist);
+        const o = sim.offer(t, r.dist, sim.runway(r.a, r.b)), trip = sim.roundTrips(t, r.dist);
         const flow = Math.min(1, 2 * (1.05 - this.load(tight, trip))); // the fuller the gates, the longer it circles
-        if (typeof o !== 'string' && urgent) offer(o.price, flow * this.seats({ type: t.id, upgrades: o.upgrades }, r), () => sim.buyPlane(t.id, r.id));
+        if (typeof o !== 'string' && urgent && this.pays({ type: t.id, upgrades: o.upgrades }, r.dist)) offer(o.price, flow * this.seats({ type: t.id, upgrades: o.upgrades }, r), () => sim.buyPlane(t.id, r.id));
       }
       const old = sim.planes.filter(p => p.route === r.id).sort((x, y) => this.seats(x, r) - this.seats(y, r))[0], rep = old && sim.replacement(old);
-      if (rep && !enough && (urgent || q.joined > 0.7 * cap)) offer(rep.price, this.seats({ type: rep.type.id, upgrades: rep.upgrades }, r) - this.seats(old, r), () => sim.replacePlane(old.id));
+      if (rep && !enough && this.pays({ type: rep.type.id, upgrades: rep.upgrades }, r.dist) && (urgent || q.joined > 0.7 * cap)) offer(rep.price, this.seats({ type: rep.type.id, upgrades: rep.upgrades }, r) - this.seats(old, r), () => sim.replacePlane(old.id));
       // A way around it takes people off this connection, and off the gates at both ends
       if (urgent || trips > 6 || this.load(tight) > 0.4) for (const o of this.bypasses(r)) if (this.fits(o.a, o.b, urgent)) {
-        const t = Sim.type(o.type), seats = t.seats * sim.roundTrips(t.speed, this.dist(o.a, o.b));
+        const t = Sim.type(o.type), seats = t.seats * sim.roundTrips(t, this.dist(o.a, o.b));
         offer(o.cost, 1.5 * Math.min(o.pax, 1.2 * seats), () => sim.openRoute(o.a, o.b));
       }
       const best = options.sort((x, y) => y.v - x.v)[0];
@@ -320,7 +325,7 @@ export class Bot {
     for (const { a, b } of [...pairs.values()].sort((x, y) => y.rate - x.rate).slice(0, 25)) {
       const c = sim.routeCheck(a, b), t = c.plane?.type, ia = index.get(a), ib = index.get(b);
       if (!t || ia === undefined || ib === undefined || (!c.ok && c.reason !== 'Not enough cash')) continue;
-      const h = 24 / sim.roundTrips(t.speed, c.dist) + B.layoverH; // half its round trip, plus the wait
+      const h = 24 / sim.roundTrips(t, c.dist) + B.layoverH; // half its round trip, plus the wait
       let pax = 0, km = 0;
       for (const { path, rate } of list) {
         const s = index.get(path[0]), e = index.get(path[path.length - 1]); if (s === undefined || e === undefined) continue;
@@ -340,7 +345,7 @@ export class Bot {
     this.looked = sim.day;
     let best: { a: number; b: number } | undefined, top = BRAIN.direct;
     for (const o of this.bypasses(null)) {
-      const t = Sim.type(o.type), d = this.dist(o.a, o.b), v = o.km / 0.65 / (2 * sim.roundTrips(t.speed, d) * d * t.seats);
+      const t = Sim.type(o.type), d = this.dist(o.a, o.b), v = o.km / 0.65 / (2 * sim.roundTrips(t, d) * d * t.seats);
       if (v > top && o.cost < budget && this.fits(o.a, o.b)) { top = v; best = o; }
     }
     if (best) { sim.openRoute(best.a, best.b); sim.flush(); }

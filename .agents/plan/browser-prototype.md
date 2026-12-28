@@ -118,7 +118,7 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 - Reputation no longer changes demand. Start airports must be linkable by a Sparrow.
 - Balance: fare $60 + $0.15/km, spawnK 30. A tree of connections (~3 legs per person) goes broke, shortcuts keep it profitable. Bot with shortcuts survives 150 days in 85 of 93 start countries; `careless` loses in 3-8 weeks.
 - Owner: airports stay invisible (map and country card) until announced; country cards and the Expand dialog only give the total.
-- Not built: events, medals (targets undecided), take-off/landing fees (gameplan lists them, owner removed them on 2026-12-16: conflict to settle).
+- Not built: events, medals (targets undecided).
 - Checked in headless Edge: forced country, announcement, connecting ahead, stranded list, dialogs, game over.
 
 ## Visible (de)boarding, airport panel (2026-12-24)
@@ -140,7 +140,7 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 
 ## Statistics screen (2026-12-26)
 
-- Owner (2026-12-27): the goal is a short travel time. Headline = travel time compared with a direct flight in the fastest plane of the game without waiting (fixed measure: distance hardly matters and research never makes it worse), shown next to connected airports (a tiny network easily scores well). Was: share flying direct. No bonus in money or reputation: freed seats are the reward.
+- Owner (2026-12-27): the goal is a short travel time. Headline = travel time compared with a direct flight in the fastest plane of the game without waiting (fixed measure: distance hardly matters and research never makes it worse), shown next to connected airports (a tiny network easily scores well). Was: share flying direct. No bonus in money: freed seats are the reward. Since 2026-12-28 too many layovers cost reputation, see below.
 - Income per seat used instead of profit per journey: plane costs do not depend on load, so splitting them over journeys would be arbitrary.
 - Break-even of a missing direct flight = travellers whose fares pay for one plane. They already pay now, so it only adds income when the freed seats get filled.
 - Measured on arrival, so people still waiting or stranded are not in it. `simtest DE 500`: journeys take about 280 KB of a 1.25 MB save (rounded tuples, dropped 10 days after the last arrival).
@@ -157,3 +157,10 @@ Implements gameplan.md sections 3-7; supersedes "Queues + bar rework", share of 
 - Fourth round, the ground (Astra's direction, built by Claude, refined by Astra): regional colours, field districts, rock, scree and snow by slope direction, scrub at forest edges, coasts and towns; all in `BAKE_FRAG`, so no cost per frame. The title screen bakes its old ground (`uIntro`). Trees and buildings fade out before the coarser tiles start (`uPropRange`).
 - Low preset: anti-aliasing and most effects off, coarser terrain (`ROUGH_TEXEL_PX`); keeps trees, buildings and dimming. About 20-30% less GPU time on an RX 7900 XTX.
 - Neon's larger ideas, not built: merge route shadows and airport models into fewer draw calls, status texture baked on the GPU (now 13 ms per country bought).
+
+## Landing fees and layover reputation (2026-12-28)
+
+- Owner: the largest planes must not be viable on short connections, even when full. `landingFee` per type plus ground time per seat (`boardingSeatH`). `simtest check`: a full Titan loses money at 300 km, breaks even at 89% load at 600 km and 52% at 3,000 km.
+- Sparrow, Heron and Pelican pay no fee: fees of $50-200 made the bot lose 14 of 27 games instead of 5 (9 countries, 3 seeds, 250 days). Without them it is 5 again.
+- Layovers: 1 is fair, plus 1 per `fairLayoverKm`. Owner: journeys at or below that count as positive, bad ones only have to be balanced. Average per traveller of `repFair` (fair) and -`repLayover` per extra layover, so it does not grow with the network. This replaced the fixed recovery of 1 a day.
+- Planes on one connection are only spaced evenly when their round trips take equally long (speed and seats).

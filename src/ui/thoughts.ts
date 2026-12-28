@@ -16,7 +16,7 @@ const AGAIN_MS = 5 * 60_000; // the same occasion at the same place stays quiet 
 const FRESH_MS = 4 * 60_000; // how long something the player did is new
 /** How often an occasion is picked, relative to the others that are possible at that moment. */
 const WEIGHT: Record<Occasion, number> = {
-  plane: 4, direct: 6, opened: 4, gate: 3, behind: 3, detour: 3, wait: 3, stranded: 2, crowd: 2, empty: 2, full: 1, landed: 1, air: 3, ground: 3,
+  plane: 4, direct: 6, opened: 4, gate: 3, behind: 3, detour: 3, wait: 3, stranded: 2, crowd: 2, alone: 5, empty: 2, full: 1, landed: 1, air: 3, ground: 3,
 };
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 
@@ -65,13 +65,17 @@ class Mind {
       if (this.fresh(`plane${p.id}${p.type}`)) add('plane', { at, to });
     }
 
+    const usual = sim.routes.reduce((t, r) => t + r.dist, 0) / sim.routes.length; // average length of a connection
     for (const [key, q] of s.queues) {
       if (!q.pax.length) continue;
       const i = q.at, here: Idea = { at: { i }, to: { kind: 'airport', i }, words: { city: city(i) } };
       add('ground', here);
       if (this.fresh(`airport${i}`) && s.opened.get(i)! >= 0) add('opened', here);
+      const r = sim.routes.find(x => x.id === key >> 1);
+      // Also for queues over their limit: this is about the cause
+      if (r?.planes.length === 1 && r.dist > usual && q.pax.length > sim.queueSoft(i) * 0.6) add('alone', { at: { i }, to: { kind: 'route', id: r.id }, words: { from: city(i), to: city(r.a === i ? r.b : r.a), n: num(q.pax.length), km: num(r.dist) } });
       if (alarmed.has(i)) continue;
-      const r = sim.routes.find(x => x.id === key >> 1), hours = (s.day - q.pax[0].queuedAt) * 24; // longest waiting first
+      const hours = (s.day - q.pax[0].queuedAt) * 24; // longest waiting first
       if (r && hours >= 36) add('wait', { at: { i }, to: { kind: 'route', id: r.id }, words: { from: city(i), hours: num(hours), to: city(r.a === i ? r.b : r.a) } });
       if (q.pax.length > sim.queueSoft(i) * 0.6) add('crowd', here);
     }

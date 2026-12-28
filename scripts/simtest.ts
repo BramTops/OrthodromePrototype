@@ -18,11 +18,12 @@ for (const a of process.argv) { const m = /^bot\.(\w+)=([\d.]+)$/.exec(a); if (m
 for (const a of process.argv) { const m = /^(\w+)=([\d.]+)$/.exec(a); if (m) (B as unknown as Record<string, number>)[m[1]] = Number(m[2]); } // e.g. spawnK=40: try a balance value
 
 if (process.argv[2] === 'check') {
+  const sim = new Sim({ airports: [], countries: [] });
   console.log('type       km    seats/day  profit/day full  break-even load  payback days (people flying direct)');
   for (const t of AIRCRAFT) for (const km of [300, 600, 1000, 1500, 3000, 5000]) {
     if (km > t.range) continue;
-    const s = R.planeStats({ type: t.id, upgrades: [] }), trips = R.roundTrips(s.speed, km), seats = 2 * trips * s.seats;
-    const cost = trips * 2 * km * s.costPerKm, income = seats * R.fare(km);
+    const s = R.planeStats({ type: t.id, upgrades: [] }), trips = sim.roundTrips(s, km), seats = 2 * trips * s.seats;
+    const cost = trips * 2 * R.flightCost(sim.state, s, km), income = seats * R.fare(km);
     console.log(`${t.id.padEnd(10)} ${String(km).padEnd(5)} ${num(seats).padStart(9)}  ${money(income - cost).padStart(15)}  ${(100 * cost / income).toFixed(0).padStart(14)}%  ${(t.price / (income - cost)).toFixed(0).padStart(12)}`);
   }
   process.exit(0);

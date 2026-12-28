@@ -1,6 +1,6 @@
 # Orthodrome (working title) - Game Plan
 
-Status: updated concept, 2026-12-23 (discrete passenger demand & spreading world). Browser prototype at the project root runs this model (not yet: events, medals, take-off and landing fees); no Unreal project yet.
+Status: updated concept, 2026-12-23 (discrete passenger demand & spreading world). Browser prototype at the project root runs this model (not yet: events, medals); no Unreal project yet.
 
 Nothing is final: everything can be refined or overhauled, suggestions are always welcome, and alternatives may end up as options.
 
@@ -39,7 +39,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Signature mechanics | Eras reshape the network; demand reacts |
 | Fares | Automatic by distance; the player sets no prices. Paid on boarding per leg as a proportional slice of the direct origin-destination fare (no detour profit) |
 | Depth | Credible, few levers: real geography, range, speed, operating cost. No loans, staff or stock screens |
-| Failing | Only sustained queue overflow drains reputation. At zero the run ends |
+| Failing | Sustained queue overflow drains reputation, and so do too many layovers for the distance; good journeys raise it. At zero the run ends |
 | Score | Number of open airports connected to the main network (the largest connected group) by operational routes |
 | Winning | For now: 80% of the airports of the run open, then still alive 7 days later (owner, 2026-12-27). Only the bots check it, the game does not show it yet. Opening everything at once does not work: it ends the run in about 4 days |
 | Run length | 1-2 hours, all eras. Other lengths become selectable game modes later (conflict: section 11 pacing is 1x = 1 game hour per 4 real seconds, max 60x. One real hour is then ~38 game days at 1x or ~6 game years at 60x, while a Sparrow pays back in ~4 game weeks. A 1-2 hour run through all eras needs pacing, balance or era triggers re-tuned; decide after playtesting) |
@@ -66,7 +66,7 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Expansion | Players can pay to unlock countries early. When the last airport in owned countries opens, the player must choose the next eligible country for free |
 | Airports and eras | Network health sets the pace of airport announcements. Each opening is previewed, then demand builds gradually |
 | Demand | Every unlocked airport spawns discrete passengers at its spawn rate toward any other unlocked airport (connected or not), weighted by destination desirability and distance decay (which flattens in later eras). Passengers wait until carried and are never silently dropped |
-| Costs | Airports charge take-off and landing fees; aircraft have operating costs, so each route has a break-even passenger count |
+| Costs | Airports charge landing fees that rise much faster than the seats of the plane (none for the smallest), and large planes stand at the gate longer, so the largest do not pay on short connections, even when full (owner, 2026-12-28); aircraft have operating costs, so each route has a break-even passenger count |
 | Frequency | Follows from the planes assigned to a route; no timetables |
 | Unconnected demand | Passengers bound for an unconnected airport hop as close as possible along existing routes and wait at the nearest reachable airport until connected |
 | Players | Single-player |
@@ -92,8 +92,8 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Routes | Cost to open grows with distance; assigned planes set frequency. No timetables |
 | Aircraft | Fictional types with realistic seats, range, speed, operating cost and runway need, unlocked by research |
 | Airports | Three separate upgrades: queue level (soft cap of each queue), runway length (to what the next aircraft type needs, $1K per metre) and gates (planes at the airport at the same time: medium starts with 1, large with 2, max 8). At most one plane per connection at an airport, even with free gates. One runway per gate up to 4; the gates pick the 3D model. A plane without a free gate flies full rounds in a holding pattern before the airport; first come, first served, but a plane waiting for another one of its own connection goes behind the other connections |
-| Money | Paid on boarding per leg as a proportional slice of the direct origin-destination fare (`remainingFare × legKm / remainingPathKm`, estimating remaining straight-line distance when unconnected — zero detour profit), minus operating costs and take-off/landing fees. Prototype: cash may go negative, which only blocks purchases |
-| Reputation | One company value (0–100). Only sustained overflow drains it. Brief surges are harmless and reputation recovers as sustained overflow clears. Transfers cost journey time only. Neither transfers nor arrivals directly change reputation. Zero ends the run |
+| Money | Paid on boarding per leg as a proportional slice of the direct origin-destination fare (`remainingFare × legKm / remainingPathKm`, estimating remaining straight-line distance when unconnected — zero detour profit), minus operating costs and landing fees. Prototype: cash may go negative, which only blocks purchases |
+| Reputation | One company value (0–100). Sustained overflow drains it. Brief surges are harmless. Fair is 1 layover plus 1 per 1,500 km of direct distance. Averaged over everybody who arrives, a journey with that or fewer earns 1 point per day and every layover above it costs 1, so bad journeys are fine as long as good ones balance them. There is no other recovery (owner, 2026-12-28). Zero ends the run |
 
 ### World and unlocking
 
@@ -215,7 +215,7 @@ Systems (target discrete-passenger pipeline, in run order):
 | 4 | spawn | new passengers into origin queues (by `spawnRate`, `desirability`, distance decay) | every tick |
 | 5 | ops | plane landings (deboard → arrive or requeue), FIFO boarding, per-leg ticket earnings, queue overflow | every tick |
 | 6 | economy | published route stats, daily revenue/cost rates | on ops or capacity change |
-| 7 | reputation | sustained overflow drain, recovery and game over | every 1 h |
+| 7 | reputation | sustained overflow drain, good and bad journeys and game over | every 1 h |
 | 8 | ledger | cash | every tick |
 
 ```

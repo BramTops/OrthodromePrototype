@@ -5,7 +5,7 @@ import type { Airport, Country } from './types.ts';
 
 export interface Route { id: number; a: number; b: number; dist: number; planes: number[] }
 export interface Plane { id: number; type: string; upgrades: UpgradeId[]; route: number }
-export interface PlaneStats { seats: number; speed: number; range: number; costPerKm: number; runway: number }
+export interface PlaneStats { seats: number; speed: number; range: number; costPerKm: number; landingFee: number; runway: number }
 export interface RouteCap { capacity: number; roundTrips: number; speed: number; cost: number } // seats per direction/day; cost/day
 /** Published per-route view: RouteCap plus measured passengers/day (both directions) that joined its queues and boarded, and income/day. */
 export interface RouteStats extends RouteCap { desired: number; carried: number; revenue: number }
@@ -89,6 +89,8 @@ export interface SimState {
   spawned: number; // [spawn] passengers so far
   appeared: Map<number, { rate: number; day: number }>; // [spawn] from * airports + to -> new passengers per day (measured), as of `day`
   delivered: { total: number; rate: number }; // [ops] passengers that reached their destination, and per day (measured)
+  fairJourneys: number; // [ops] people who arrive per day without extra layovers (measured)
+  extraLayovers: number; // [ops] layovers above what is fair (rules.extraLayovers), of everybody who arrives per day (measured)
   journeys: Map<string, Journey>; // [ops, pruned by history] airports of the path joined by '-', lowest end first
   records: Partial<Record<RecordId, JourneyRecord>>; // [ops]
   flown: number; // [ops] km travelled by everybody who arrived
@@ -126,7 +128,7 @@ export function createState(startCash: number, repStart: number, seed: number): 
     routeCap: new Map(), edges: [], groups: { of: new Map(), size: new Map() }, connected: 0, best: 0,
     routing: { nodes: [], index: new Map(), out: [], target: new Int32Array(), base: new Float32Array(), eta: new Float32Array(), km: new Float32Array(), order: new Int32Array() },
     airSpeed: new Map(), appeal: 1, spawn: new Map(), spawnLeft: new Map(), queues: new Map(), unrouted: new Map(), spawned: 0, appeared: new Map(), delivered: { total: 0, rate: 0 },
-    journeys: new Map(), records: {}, flown: 0,
+    fairJourneys: 0, extraLayovers: 0, journeys: new Map(), records: {}, flown: 0,
     routeStats: new Map(), daily: { revenue: 0, cost: 0 },
     planeOps: new Map(), routeOps: new Map(), measured: { pax: 0, revenue: 0, newPax: 0, newRevenue: 0 }, earned: 0, rosters: new Map(),
     reputation: repStart, repRate: 0, over: false, history: { recent: [], daily: [] }, shown: {},

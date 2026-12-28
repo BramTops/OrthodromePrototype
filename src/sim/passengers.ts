@@ -1,6 +1,6 @@
 // What a single passenger does: choose the next flight, queue, pay and arrive. Used by the systems that move passengers.
 import { B } from './balance.ts';
-import { distance } from './rules.ts';
+import { distance, extraLayovers } from './rules.ts';
 import type { Edge, Passenger, Queue, RecordId, SimState, World } from './state.ts';
 
 /** Expected hours until boarding when joining this queue now: half the time between departures, plus B.queueWeight of
@@ -59,6 +59,8 @@ function record(w: World, s: SimState, path: number[], born: number) {
   let km = 0;
   for (let k = 0; k < end; k++) km += distance(w, path[k], path[k + 1]);
   s.flown += km;
+  const extra = extraLayovers(end - 1, direct);
+  if (extra) s.extraLayovers += extra / B.rateDays; else s.fairJourneys += 1 / B.rateDays;
   const key = (path[0] < path[end] ? path : [...path].reverse()).join('-'), j = s.journeys.get(key);
   const [rate, sum, day] = j ?? [0, 0, s.day], fade = Math.exp((day - s.day) / B.rateDays);
   s.journeys.set(key, [+(rate * fade + 1 / B.rateDays).toFixed(4), +(sum * fade + hours / B.rateDays).toFixed(2), +s.day.toFixed(3)]);

@@ -107,7 +107,7 @@ function GameOver({ sim }: { sim: Sim }) {
     <div className="gameover" role="alertdialog" aria-label="Game over">
       <div className="glass">
         <h1>Game over</h1>
-        <p>Your airports overflowed for too long and your reputation hit 0.</p>
+        <p>Overflowing airports and travellers with too many layovers brought your reputation to 0.</p>
         <p className="dim">You connected {num(sim.best)} airports in {num(sim.day)} days. Your best on this world: {num(personalBest(sim))}.</p>
         <button autoFocus className="btn primary big" onClick={() => location.reload()}>New game</button>
       </div>

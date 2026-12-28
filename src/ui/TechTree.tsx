@@ -96,7 +96,7 @@ function tip(sim: Sim, r: Research): string {
   return [
     r.desc + (r.year ? ` (${r.year})` : '') + '\n',
     t ? `${t.seats} seats, ${t.speed} km/h, ${num(t.range)} km range, needs ${num(t.runway)} m of runway. ${money(sim.price(t))} each` : does.map(e => e.text).join('\n'),
-    t && cost && `$${cost.toFixed(2)}/km or $${(cost / t.seats).toFixed(3)} per seat-km`,
+    t && cost && `$${cost.toFixed(2)}/km or $${(cost / t.seats).toFixed(3)} per seat-km${t.landingFee ? `, plus a landing fee of ${money(t.landingFee)} per flight: not for short connections` : ''}`,
     r.upgrade && `Fitted per plane, for ${+(sim.retrofitShare * 100).toFixed(1)}% of its price`,
     r.opens && 'Has to be built and paid per airport',
     r.demand && `Demand builds up over about ${3 * B.demandEaseDays} days. Check that you have room: it cannot be undone`,

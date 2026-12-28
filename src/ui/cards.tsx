@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { B, RESEARCH, type UpgradeId } from '../sim/balance';
-import { distance, goal, hasGate, holdShare } from '../sim/rules';
+import { distance, goal, hasGate, holdShare, turnaround } from '../sim/rules';
 import { Sim } from '../sim/sim';
 import type { Plane, Route } from '../sim/state';
 import { money, num } from '../sim/types';
@@ -215,7 +215,7 @@ function BuyRow({ id, buy, pressed }: { id: number; buy: Buy; pressed: boolean }
             {offers.map(x => <option key={x.t.id} value={x.t.id} disabled={typeof x.o === 'string'}>{x.t.name}{typeof x.o === 'string' ? ` · ${x.o}` : ''}</option>)}
           </select>
         </span>
-        <button className={'btn small primary' + (pressed ? ' on' : '')} disabled={!!why} data-tip={why ?? 'Adds this plane to the connection'} onClick={() => buy('plane', () => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? sim.price(t) : o.price)}</button>
+        <button className={'btn small primary' + (pressed ? ' on' : '')} disabled={!!why} data-tip={why ?? `Adds this plane to the connection. ${t.landingFee ? `Landing fee ${money(t.landingFee)} per flight, ` : ''}${turnaround(sim.state, t.seats).toFixed(1)} h at the gate per stop`} onClick={() => buy('plane', () => sim.buyPlane(t.id, id), 'buy')}>Buy · {money(typeof o === 'string' ? sim.price(t) : o.price)}</button>
       </div>
       <div className="card-bars">
         <Bar label="Seats" v={t.seats} of={Math.max(...types.map(x => x.seats))} fmt={num} title="Relative to your other plane types" />

@@ -117,7 +117,7 @@ export class Sim {
   /** Price of an upgrade as a share of the plane's. */
   get retrofitShare() { return B.upgradeApplyFactor * this.perk('retrofit'); }
   /** Round trips per day with the ground time of now. */
-  roundTrips(speed: number, km: number): number { return R.roundTrips(speed, km, R.turnaround(this.state)); }
+  roundTrips(p: { speed: number; seats: number }, km: number): number { return R.roundTrips(p.speed, km, R.turnaround(this.state, p.seats)); }
 
   unlockedTypes(): AircraftType[] { return R.unlockedTypes(this.state); }
   planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneStats { return R.planeStats(p); }
@@ -224,7 +224,7 @@ export class Sim {
     const p = this.planes.find(x => x.id === id), op = this.state.planeOps.get(id);
     const r = p && this.routes.find(x => x.id === p.route);
     if (!p || !r || !op) return { load: 0, revenue: 0, cost: 0, profit: 0 };
-    const s = R.planeStats(p), cost = this.roundTrips(s.speed, r.dist) * 2 * r.dist * s.costPerKm * this.perk('cost');
+    const s = R.planeStats(p), cost = this.roundTrips(s, r.dist) * 2 * R.flightCost(this.state, s, r.dist);
     return { load: op.load, revenue: op.revenue, cost, profit: op.revenue - cost };
   }
   /** Measured profit per day (ticket income from departures minus operating cost). */

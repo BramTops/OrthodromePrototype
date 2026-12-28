@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { legendGradient, LEGEND, type ColorMode } from '../globe/colors';
+import { journeyRep } from '../sim/rules';
 import { money, num } from '../sim/types';
 import type { Sim } from '../sim/sim';
 import type { Route } from '../sim/state';
@@ -37,6 +38,7 @@ export function BottomBar(p: { speed: number; slow: boolean; setSpeed(s: number)
     { kind: 'stats', icon: <StatsIcon />, title: 'Statistics' },
   ] as const;
   const profit = sim.profitPerDay;
+  const rep = journeyRep(sim.state);
   const [graphs, setGraphs] = useShown<number[]>(sim, 'graphs', [], g => g.every(i => SERIES[i])); // indices in SERIES
   const [days, setDays] = useShown(sim, 'graph.days', 30);
   const shown = dialog ? [] : graphs; // like the list
@@ -67,7 +69,7 @@ export function BottomBar(p: { speed: number; slow: boolean; setSpeed(s: number)
         <Stat graph={graph(0)} label="Travellers" value={<Num v={sim.state.delivered.rate} fmt={v => `${num(v)}/d`} />} title={`Travellers reaching their destination per day (average of the last 5 days) · ${num(sim.state.delivered.total)} so far`} />
         <Stat graph={graph(1)} label="Reputation">
           <Bar v={sim.reputation} of={100} fmt={v => v.toFixed(0)} k="reputation" tone={sim.reputation < 25 ? 'bad' : sim.reputation < 45 ? 'warn' : 'ok'}
-            title={`Falls while a queue is over its limit for more than ${+sim.graceDays.toFixed(1)} days, otherwise recovers. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day`} /></Stat>
+            title={`Rises with every journey that has few enough layovers for its distance, falls with those that have too many, and while a queue is over its limit for more than ${+sim.graceDays.toFixed(1)} days. At 0 the game is over.\nNow ${sim.state.repRate > 0 ? '+' : ''}${sim.state.repRate.toFixed(1)} a day: good journeys +${rep.gain.toFixed(1)}, too many layovers −${rep.loss.toFixed(1)}`} /></Stat>
         <Stat graph={graph(2)} label="Profit" value={<Num v={profit} fmt={v => `${money(v)}/d`} />} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
         <Stat graph={graph(3)} label="Cash" value={<Num v={sim.cash} fmt={money} />} tone={sim.cash < 0 ? 'bad' : ''} />
         <Stat title={`World seed ${sim.seed}`} label={era(sim)} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />

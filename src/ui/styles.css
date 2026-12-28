@@ -211,6 +211,9 @@ tr.active td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .pills i { flex: 1; border-radius: 4px; background: rgba(0, 0, 0, 0.35); box-shadow: var(--groove); transition: background 0.4s, box-shadow 0.4s; }
 .pills i.on { background: var(--accent); box-shadow: var(--fill); }
 .pills i.on.warn { background: var(--warn); }
+.pbar.rep { width: 110px; vertical-align: middle; }
+.pbar.rep::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: rgba(255, 255, 255, 0.45); }
+.kv .pbar.rep { margin: 5px 0; }
 .pills i.on.bad { background: var(--bad); }
 .pills i.on.soon { background: color-mix(in srgb, var(--accent) 60%, #10233a); }
 .pills i.on.soon.warn { background: color-mix(in srgb, var(--warn) 60%, #10233a); }

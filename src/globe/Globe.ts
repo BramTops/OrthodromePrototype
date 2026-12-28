@@ -8,7 +8,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { hasGate, holdShare, goal } from '../sim/rules';
 import type { Sim } from '../sim/sim';
 import type { PlaneOp } from '../sim/state';
-import { groundDays, holdDays } from '../sim/systems/ops';
+import { holdDays } from '../sim/systems/ops';
 import type { Airport, Country } from '../sim/types';
 import { arcColor, type ColorMode } from './colors';
 import { TileLayer } from './tiles';
@@ -1235,7 +1235,7 @@ export class Globe {
     const ahead = Math.max(0, this.clock - this.sim!.day), at = this.whereIs(this.sim!, op, km, ahead);
     const along = at ? (at.hold ? 1 - holdShare(km) : at.along) : op.mode === 'deboard' || op.mode === 'board' ? 0 : 1;
     return { at: op.dir ? 1 - along : along, loop: at?.hold ? at.along : undefined,
-      gate: at ? undefined : Math.min(1, (op.mode === 'board' ? 1 : op.mode === 'deboard' ? 0.5 : 0) + (ahead - op.left) / groundDays(this.sim!.state)) };
+      gate: at ? undefined : Math.min(1, (op.mode === 'board' ? 1 : op.mode === 'deboard' ? 0.5 : 0) + (ahead - op.left) / (2 * op.dur)) };
   }
 
   private intro = false;

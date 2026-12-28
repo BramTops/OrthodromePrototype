@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AIRCRAFT, B, RESEARCH, type AircraftType } from '../sim/balance';
+import { turnaround } from '../sim/rules';
 import type { Offer } from '../sim/sim';
 import { money, num } from '../sim/types';
 import { Bar } from './Bar';
@@ -99,12 +100,12 @@ function AircraftTypes() {
   return (
     <details>
       <summary>Aircraft types</summary>
-      <div className="table-wrap types"><table><thead><tr><th>Type</th><th className="num">Seats</th><th className="num">Speed</th><th className="num">Range</th><th className="num">Runway</th><th className="num">Cost / seat-km</th><th className="num">Price</th></tr></thead>
+      <div className="table-wrap types"><table><thead><tr><th>Type</th><th className="num">Seats</th><th className="num">Speed</th><th className="num">Range</th><th className="num">Runway</th><th className="num">Cost / seat-km</th><th className="num" data-tip="Paid for every flight">Landing fee</th><th className="num" data-tip="Hours at the gate per stop, to get everybody off and on">At the gate</th><th className="num">Price</th></tr></thead>
         <tbody>{AIRCRAFT.map(t => (
           <tr key={t.id} className={ut.includes(t) ? '' : 'dim'}><td>{t.name}</td>
             {([['seats', `${t.seats}`], ['speed', `${t.speed} km/h`], ['range', `${num(t.range)} km`]] as const).map(([k, s]) => <td key={k} className="num">{ut.includes(t) ? <Bar v={t[k]} of={Math.max(...ut.map(x => x[k]))} fmt={() => s} /> : s}</td>)}
             <td className="num">{num(t.runway)} m</td>
-            <td className="num">{ut.includes(t) ? <CostBar v={seatKm(t)} ut={ut} cost={cost} /> : `$${(cost * seatKm(t)).toFixed(3)}`}</td><td className="num">{money(sim.price(t))}</td></tr>
+            <td className="num">{ut.includes(t) ? <CostBar v={seatKm(t)} ut={ut} cost={cost} /> : `$${(cost * seatKm(t)).toFixed(3)}`}</td><td className="num">{t.landingFee ? money(t.landingFee) : '–'}</td><td className="num">{turnaround(sim.state, t.seats).toFixed(1)} h</td><td className="num">{money(sim.price(t))}</td></tr>
         ))}</tbody></table></div>
     </details>
   );
@@ -301,7 +302,7 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
     {popup === 'help' && <Modal title="How to play" onClose={back}>
         <p><b>Build your network.</b> Choose a home country. Drag from one airport to another to see the route cost. Release to open the route.</p>
         <p><b>Expand.</b> {expansionHelp}</p>
-        <p><b>Keep queues moving.</b> Add capacity on busy routes. Red warnings mean you are losing reputation. At zero, the game ends.</p>
+        <p><b>Keep queues moving.</b> Add capacity on busy routes. Red warnings mean you are losing reputation, and so do too many layovers for a short distance. Good journeys win it back. At zero, the game ends.</p>
         <p><b>Explore.</b> Drag the globe or use W, A, S and D to move, and scroll to zoom. Select airports and routes for details. Press Space to pause or resume.</p>
         <p className="dim">Games save automatically in this browser.</p>
     </Modal>}
