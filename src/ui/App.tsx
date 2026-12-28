@@ -1,5 +1,5 @@
 import { pageview } from '@vercel/analytics';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Globe, type Selection } from '../globe/Globe';
 import type { ColorMode } from '../globe/colors';
 import { loadWorld, type WorldAssets } from '../globe/world/ground';
@@ -11,7 +11,8 @@ import { DetailPanel } from './cards';
 import { SimCtx, type Ctx, type Dialog } from './ctx';
 import { costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
 import { sample, SAMPLE_MS } from './metrics';
-import { Notifications, unsettledAirports } from './Notifications';
+import { Notifications } from './Notifications';
+import { KINDS, track, type Kind, type Tracker } from './triggers';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
 import { submitScore } from './scores';
@@ -87,26 +88,17 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
   };
 }
 
-interface Seen { airports: number; open: number; unconnected: number[]; must: boolean; alarms: Map<number, 'over' | 'drain'> }
-/** Whether something happened since the last call that puts the game back to 1x: an airport that is announced, opens, loses
- *  its last connection, starts to overflow or to cost reputation, or a country to pick. Plays the sound of the most important news. */
-function needsAttention(sim: Sim, seen: Seen): boolean {
-  const airports = sim.unlocked.size + sim.upcoming.length, levels = sim.overflowing(), unconnected = sim.unconnected(); // opening an announced airport keeps the sum
-  let news = sim.mustExpand || airports > seen.airports || sim.unlocked.size > seen.open || unconnected.some(i => !seen.unconnected.includes(i));
-  let sound: SoundName | null = sim.mustExpand && !seen.must ? 'expand' : sim.unlocked.size > seen.open ? 'airport' : airports > seen.airports ? 'announce' : null;
-  const first = !seen.airports; // a new or loaded game: nothing in it is news to hear
-  seen.airports = airports; seen.open = sim.unlocked.size; seen.unconnected = unconnected; seen.must = sim.mustExpand;
-  for (const [i, l] of levels) {
-    const old = seen.alarms.get(i);
-    if (old && (old === l || old === 'drain')) continue;
-    seen.alarms.set(i, l); news = true;
-    if (sound !== 'alarm') sound = l === 'drain' ? 'alarm' : 'warning';
-  }
-  // An alarm ends once the overflow clocks have run back to 0: a queue around its limit crosses it with every departure
-  const unsettled = unsettledAirports(sim);
-  for (const i of seen.alarms.keys()) if (!levels.has(i) && !unsettled.has(i)) seen.alarms.delete(i);
-  if (sound && !first) play(sound);
-  return news;
+/** Handles the new notifications: plays the sound of the most important news, selects the first one when nothing is selected,
+ *  and says whether one of them puts the game back to 1x. */
+function hearNews(sim: Sim, tracker: Tracker, seen: { open: number; must: boolean }, select: (s: Selection) => void, selected: Selection): boolean {
+  const news = tracker.news.splice(0), has = (k: Kind) => news.some(n => n.kind === k);
+  // An opening and a country to pick are heard but are no notification. Not for a new or loaded game
+  const opened = seen.open > 0 && sim.unlocked.size > seen.open, must = seen.open > 0 && sim.mustExpand && !seen.must;
+  seen.open = sim.unlocked.size; seen.must = sim.mustExpand;
+  const sound: SoundName | null = has('drain') ? 'alarm' : has('over') ? 'warning' : must ? 'expand' : opened ? 'airport' : has('soon') ? 'announce' : null;
+  if (sound) play(sound);
+  if (news.length && !selected) select({ kind: 'airport', i: news[0].i, auto: true });
+  return news.some(n => KINDS[n.kind].slows);
 }
 
 function GameOver({ sim }: { sim: Sim }) {
@@ -146,7 +138,8 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   const ready = view === 'satellite' || !!assets;
   const speedRef = useRef<number | null>(speed);
   speedRef.current = preview ? null : speed;
-  const seenEvents = useRef<Seen>({ airports: 0, open: 0, unconnected: [], must: false, alarms: new Map() });
+  // Per `sim`, like the game loop: resuming a previewed save keeps that loop running
+  const [tracker, heard] = useMemo<[Tracker, { open: number; must: boolean }]>(() => [{ known: new Map(), news: [] }, { open: 0, must: false }], [sim]);
   const slowStart = useRef(false); // something needed attention while paused: the game resumes at 1x, whatever speed is picked
   const selected = useRef(sel);
   selected.current = sel;
@@ -213,10 +206,12 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
       }
       if (sim.started && speedRef.current !== null && sim.version !== checked) {
         checked = sim.version;
-        if (needsAttention(sim, seenEvents.current)) {
-          if (speedRef.current === 0) slowStart.current = true;
-          setSpeed(s => Math.min(s, 1)); // stays paused when paused
-        }
+        track(sim, tracker);
+      }
+      // Every frame: the notification panel may have been the one to find the news
+      if (sim.started && speedRef.current !== null && hearNews(sim, tracker, heard, select, selected.current)) {
+        if (speedRef.current === 0) slowStart.current = true;
+        setSpeed(s => Math.min(s, 1)); // stays paused when paused
       }
       g.setClock(sim.day + acc * STEP_HOURS / 24);
       const refresh = sim.version !== seen && now - lastUi >= UI_REFRESH_MS;
@@ -324,7 +319,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   return (
     <SimCtx.Provider value={ctx}>
       <div className="globe" inert={intro || !!preview} ref={globeEl} />
-      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} onFx={() => { globe.current?.applyFx(); globe.current?.update(sim, sel, mode); }} started={active.started}>{active.started && <Notifications />}</MapMenu>}
+      {!intro && !preview && <MapMenu mode={mode} setMode={setMode} view={view} setView={changeView} aa={aa} setAa={changeAa} onFx={() => { globe.current?.applyFx(); globe.current?.update(sim, sel, mode); }} started={active.started}>{active.started && <Notifications tracker={tracker} />}</MapMenu>}
       <output hidden ref={perf} className="perf" aria-live="off" />
       {active.started ? (
         <div className="hud">
