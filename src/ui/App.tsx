@@ -76,14 +76,14 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
   const why = c.reason || (sim.cash < ('cost' in c ? c.cost : c.total) ? 'Not enough cash' : '');
   const name = (i: number) => sim.airports[i].iata;
   const demand = to === null ? 0 : sim.appearing(from, to) + sim.appearing(to, from), gain = to === null ? 0 : sim.previewConnect(from, to);
-  const opens = sim.upcoming.find(u => u.i === to)?.day;
+  const opens = Math.max(...sim.upcoming.filter(u => u.i === from || u.i === to).map(u => u.day)); // -Infinity: both are open
   return {
     ok: !why,
     html: `<b>${name(from)} – ${to === null ? '…' : `${name(to)} ${sim.airports[to].shortName}`}</b> <span>${num(km)} km</span>`
       + (c.plane ? `<br><strong>${money('cost' in c ? c.cost : c.total)}</strong><span>of ${money(sim.cash)} cash</span><br><span>${costParts(c)}</span>` : '')
       + (demand ? `<br><span>Demand ${num(demand)}/day</span>` : '')
       + (gain ? `<br><span>+${gain} connected airport${gain > 1 ? 's' : ''}</span>` : '')
-      + (opens !== undefined ? `<br><span>Starts when it opens, ${sim.dateText(opens)}</span>` : '')
+      + (opens > 0 ? `<br><span>Starts at the opening, ${sim.dateText(opens)}</span>` : '')
       + (why ? `<em>${why}</em>` : ''),
   };
 }

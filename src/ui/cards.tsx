@@ -154,7 +154,7 @@ function AirportItem({ i, route }: { i: number; route?: number }) {
         <div className="demand">{stranded.to.slice(0, 8).map(x => row(x.dest, <b className={levelTone(stranded.level)}><Num v={x.n} /></b>))}</div>
       </> : <small className="dim"><Num v={stranded.n} /> people wait here for a connection that does not exist yet</small>)}
       {main && !unlocked && opens !== undefined && (
-        <p>Opens on <b>{sim.dateText(opens)}</b>. Connect it now by dragging from one of your airports; the planes start flying when it opens.</p>
+        <p>Opens on <b>{sim.dateText(opens)}</b>. Connect it now by dragging between it and another airport; the planes start flying when it opens.</p>
       )}
       {main && unlocked && (
         <>

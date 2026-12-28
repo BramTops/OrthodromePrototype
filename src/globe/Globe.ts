@@ -388,7 +388,7 @@ export class Globe {
       this.down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0 || !e.isPrimary) return;
       const from = this.pickAirport(e.offsetX, e.offsetY);
-      if (!this.sim?.unlocked.has(from)) return;
+      if (!this.sim?.connectable(from)) return;
       this.drag = { from, to: -1, x: e.offsetX, y: e.offsetY, on: false };
       this.controls.enableRotate = false;
     }, true);
@@ -1174,7 +1174,7 @@ export class Globe {
     let html = '';
     if (ap >= 0) {
       const a = this.airports[ap];
-      html = `<b>${a.iata}</b> ${a.shortName || a.name}<br><span>${a.name}</span>${this.sim?.unlocked.has(ap) ? '<br><span>Drag to another airport to connect</span>' : ''}`;
+      html = `<b>${a.iata}</b> ${a.shortName || a.name}<br><span>${a.name}</span>${this.sim?.connectable(ap) ? '<br><span>Drag to another airport to connect</span>' : ''}`;
     } else {
       const rt = this.pickRoute(x, y);
       const r = rt !== null ? this.sim?.routes.find(q => q.id === rt) : undefined;
