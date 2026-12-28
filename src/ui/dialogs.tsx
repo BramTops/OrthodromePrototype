@@ -302,7 +302,7 @@ export function StartScreen({ saves, preview, setPreview, choosing, choose, onRe
         <p><b>Build your network.</b> Choose a home country. Drag from one airport to another to see the route cost. Release to open the route.</p>
         <p><b>Expand.</b> {expansionHelp}</p>
         <p><b>Keep queues moving.</b> Add capacity on busy routes. Red warnings mean you are losing reputation. At zero, the game ends.</p>
-        <p><b>Explore.</b> Drag the globe to turn it and scroll to zoom. Select airports and routes for details. Press Space to pause or resume.</p>
+        <p><b>Explore.</b> Drag the globe or use W, A, S and D to move, and scroll to zoom. Select airports and routes for details. Press Space to pause or resume.</p>
         <p className="dim">Games save automatically in this browser.</p>
     </Modal>}
   </main>;

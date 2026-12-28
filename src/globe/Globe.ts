@@ -53,12 +53,15 @@ const FLIGHT_MS = 1100;
 const PLANE_FRAME_MS = 1000 / 30;
 const FRAME_MARGIN = 48; // px kept free around framed points inside the free area
 const MIN_DIST = 1.06; // manual zoom reaches about 320 km top to bottom looking straight down
+const MOVE_KEYS: Record<string, [east: number, north: number]> = { KeyW: [0, 1], KeyA: [-1, 0], KeyS: [0, -1], KeyD: [1, 0] }; // by position, so also right on AZERTY
+const MOVE_SPEED = 0.7, MOVE_MAX = 1.2; // radians per second: per globe radius of height, so the speed on screen is the same at every zoom level, and at most
+const MOVE_EASE = 7; // higher = starts and stops faster
 const FRAME_MIN_DIST = 1.18; // keep more context when automatically framing a selection
 const MAX_TILT = 36 * Math.PI / 180, TILT_FROM = 2.1; // 3D world only: full tilt at FRAME_MIN_DIST and closer
 const MODELS_FROM = 1.8, MODELS_FULL = 1.66; // 3D world only: camera distances between which 3D models replace the flat icons
 // Reused scratch objects so per-frame and per-pointermove code does not allocate
 const _c = new THREE.Color(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-const _m = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
+const _s = new THREE.Spherical(), _m = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _sphere = new THREE.Sphere();
 const C_SEL = new THREE.Color('#ffd166'), C_UNLOCKED = new THREE.Color('#e8f8ff'), C_ALERT = new THREE.Color('#ff3355'),
   C_OVER = new THREE.Color('#ff9f43'), C_SOON = new THREE.Color('#2be3a8'), // briefly overflowing; announced
   C_WHITE = new THREE.Color('#ffffff');
@@ -167,6 +170,9 @@ export class Globe {
   private moved = false; // the controls also move the camera between frames (mouse wheel), which their update() then no longer reports
   private viewDirty = true; // camera or label set changed, so HTML overlays must be repositioned
   private pendingHover: PointerEvent | null = null;
+  private pointer: PointerEvent | null = null; // last one over the globe
+  private keys = new Set<string>(); // held movement keys
+  private velocity = new THREE.Vector2(); // east, north; 1 = full speed
   private w = 1; private h = 1; // container size, cached so screen() never forces a layout
   private selectedRoutes = new Set<number>();
   private sim: Sim | null = null;
@@ -403,9 +409,12 @@ export class Globe {
       if (this.down && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 5) this.click(e);
       this.down = null;
     });
-    el.addEventListener('pointermove', e => (this.pendingHover = e)); // picked once per frame in loop()
-    el.addEventListener('pointerleave', () => { this.pendingHover = null; if (!this.drag) this.tooltip.style.display = 'none'; });
+    el.addEventListener('pointermove', e => (this.pendingHover = this.pointer = e)); // picked once per frame in loop()
+    el.addEventListener('pointerleave', () => { this.pendingHover = this.pointer = null; if (!this.drag) this.tooltip.style.display = 'none'; });
     window.addEventListener('resize', this.resize);
+    window.addEventListener('keydown', this.keyDown);
+    window.addEventListener('keyup', this.keyUp);
+    window.addEventListener('blur', this.releaseKeys);
     this.resize();
     this.loop();
   }
@@ -413,6 +422,9 @@ export class Globe {
   dispose() {
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.resize);
+    window.removeEventListener('keydown', this.keyDown);
+    window.removeEventListener('keyup', this.keyUp);
+    window.removeEventListener('blur', this.releaseKeys);
     this.tiles?.dispose();
     this.world?.dispose();
     for (const b of this.borderBuckets) b.mesh.geometry.dispose();
@@ -1173,6 +1185,34 @@ export class Globe {
     if (html) { this.tooltip.innerHTML = html; this.tooltip.style.transform = `translate(${x + 14}px, ${y + 14}px)`; }
   }
 
+  // ---------- keyboard ----------
+
+  private keyDown = (e: KeyboardEvent) => {
+    if (!(e.code in MOVE_KEYS) || e.ctrlKey || e.altKey || e.metaKey || (e.target as HTMLElement).matches?.('input, select, textarea')) return;
+    this.keys.add(e.code);
+  };
+  private keyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); };
+  private releaseKeys = () => this.keys.clear(); // the key-up goes to another window
+
+  /** Moves the camera with the held keys, or lets it slow down after them. Returns whether it moved. */
+  private steer(dt: number, dist: number): boolean {
+    let east = 0, north = 0;
+    if (!this.container.inert) for (const k of this.keys) { east += MOVE_KEYS[k][0]; north += MOVE_KEYS[k][1]; }
+    const v = this.velocity, len = Math.hypot(east, north) || 1; // not faster diagonally
+    if (east || north) this.fly = null;
+    else if (this.fly) v.set(0, 0);
+    v.set(THREE.MathUtils.damp(v.x, east / len, MOVE_EASE, dt), THREE.MathUtils.damp(v.y, north / len, MOVE_EASE, dt));
+    if (!east && !north && v.length() < 0.005) v.set(0, 0);
+    if (!v.x && !v.y) return false;
+    const speed = MOVE_SPEED * (dist - 1);
+    _s.setFromVector3(this.rig.position);
+    _s.theta += v.x * Math.min(MOVE_MAX, speed / Math.max(0.01, Math.sin(_s.phi))) * dt; // meridians are closer together near the poles
+    _s.phi -= v.y * Math.min(MOVE_MAX, speed) * dt;
+    this.rig.position.setFromSpherical(_s.makeSafe());
+    this.pendingHover ??= this.pointer; // the map moves under a still pointer
+    return true;
+  }
+
   // ---------- frame ----------
 
   /** Whether a plane is in its holding pattern `ahead` days after the last sim step, and how far along that or its leg (0..1); null = on the ground. */
@@ -1224,6 +1264,7 @@ export class Globe {
     this.controls.zoomSpeed = 0.8;
     const dt = Math.min(0.1, (now - this.previousFrame) / 1000);
     this.previousFrame = now;
+    const steering = this.steer(dt, dist);
     this.controls.update(dt);
     const target = this.intro ? 1 : 0;
     if (this.introBlend !== target) {
@@ -1231,11 +1272,13 @@ export class Globe {
       if (Math.abs(this.introBlend - target) < 0.001) this.introBlend = target;
       this.needsRender = this.viewDirty = true;
     }
-    if (this.moved || flying) {
+    if (this.moved || flying || steering) {
       this.moved = false;
       this.needsRender = this.viewDirty = true;
       if (!this.intro && !this.settleAt) this.tiles?.pauseRequests();
-      this.settleAt = this.intro ? 0 : now + 120;
+      // Keys can be held for long: satellite images then also load on the way
+      if (!steering || !this.settleAt) this.settleAt = this.intro ? 0 : now + 120;
+      else if (now >= this.settleAt) this.settleAt = 0;
     } else if (this.settleAt && now >= this.settleAt) {
       this.settleAt = 0;
       this.needsRender = this.viewDirty = true;
