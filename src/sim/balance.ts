@@ -77,11 +77,12 @@ export type Perk = 'cost' | 'turnaround' | 'holding' | 'queue' | 'grace' | 'drai
 /** What can be improved at an airport: number of gates, queue level (1-3), runway in metres. None of it without research. */
 export type AirportUpgrade = 'gates' | 'queue' | 'runway';
 
-/** Fields of technology, from top to bottom in the tree. */
-export type Lane = 'aircraft' | 'engines' | 'airframe' | 'safety' | 'computers' | 'cabin' | 'marketing' | 'airports';
+/** Rows of the tree, two per tract (see TRACTS in ui/TechTree.tsx). In a row, technologies stand in the order of RESEARCH. */
+export type Lane = 'planes' | 'science' | 'advertising' | 'comfort' | 'terminals' | 'runways';
 
 /** One technology: it unlocks a plane, or an upgrade for planes or airports, or raises demand everywhere (`demand`, a share) together
- *  with something that helps to carry it. Small steps on purpose: no single one may be the obvious choice, or a shock. */
+ *  with something that helps to carry it. No single one may be the obvious choice, or a shock. Few links to other tracts, and only
+ *  ones that explain themselves (a jet needs a long runway): about six choices at a time, one or two per tract. */
 export interface Research {
   id: string; lane: Lane; name: string; cost: number; desc: string;
   year?: number; // when it reached the airlines in reality; only shown
@@ -91,92 +92,64 @@ export interface Research {
 }
 
 export const RESEARCH: Research[] = [
-  // Aircraft
-  { id: 'heron', lane: 'aircraft', name: "Heron 28", cost: 220_000, requires: [], unlocksType: 'heron', desc: "A bigger twin with more range." },
-  { id: 'pelican', lane: 'aircraft', name: "Pelican 44", cost: 500_000, requires: ['heron', 'pressure'], unlocksType: 'pelican', desc: "The first pressurised plane: quick, and happy on short runways." },
-  { id: 'albatross', lane: 'aircraft', name: "Albatross 60", cost: 950_000, requires: ['pelican', 'radio'], unlocksType: 'albatross', desc: "Four engines, made to cross oceans." },
-  { id: 'kestrel', lane: 'aircraft', name: "Kestrel 70", cost: 1_250_000, requires: ['pelican', 'turbine'], unlocksType: 'kestrel', desc: "The first turboprop: a fast shuttle for short and medium distances." },
-  { id: 'condor', lane: 'aircraft', name: "Condor 95", cost: 1_900_000, requires: ['albatross', 'turbo', 'fatigue'], unlocksType: 'condor', desc: "The last great piston airliner. No propeller plane flies further." },
-  { id: 'swift', lane: 'aircraft', name: "Swift 100", cost: 2_100_000, requires: ['kestrel', 'ils'], unlocksType: 'swift', desc: "As fast as propellers get, and cheap to run. Not for the longest routes." },
-  { id: 'jet', lane: 'aircraft', name: "Arrow 110", cost: 4_500_000, requires: ['kestrel', 'swept', 'atc'], unlocksType: 'arrow', desc: "The first jet airliner. Fast and thirsty, and it needs long runways." },
-  { id: 'dart', lane: 'aircraft', name: "Dart 150", cost: 5_500_000, requires: ['jet', 'bypass', 'supercrit'], unlocksType: 'dart', desc: "A twin jet that makes money on short hops." },
-  { id: 'titan', lane: 'aircraft', name: "Titan 300", cost: 9_000_000, requires: ['dart', 'highbypass', 'inertial'], unlocksType: 'titan', desc: "Two aisles. Wonderful when it is full, ruinous when it is not." },
-  // Engines
-  { id: 'tuning', lane: 'engines', name: "Engine tuning", cost: 180_000, requires: [], upgrade: 'tuning', desc: "More speed. On short hops that hardly gives extra flights, but it does attract people." },
-  { id: 'turbo', lane: 'engines', name: "Turbo-compound", year: 1950, cost: 380_000, requires: ['tuning'], demand: 0.01, perks: { cost: 0.96 }, desc: "Exhaust gas helps to drive the propeller." },
-  { id: 'turbine', lane: 'engines', name: "Gas turbine", year: 1953, cost: 750_000, requires: ['tuning', 'heat'], demand: 0.02, perks: { cost: 0.97 }, desc: "Fewer moving parts, hardly any vibration." },
-  { id: 'efficiency', lane: 'engines', name: "Lean combustion", cost: 650_000, requires: ['turbo', 'heat'], upgrade: 'efficiency', desc: "Hotter engines burn less fuel." },
-  { id: 'bypass', lane: 'engines', name: "Turbofan", year: 1960, cost: 1_600_000, requires: ['swept', 'efficiency'], demand: 0.02, perks: { cost: 0.95 }, desc: "A big fan moves more air around the core: quieter and thriftier." },
-  { id: 'highbypass', lane: 'engines', name: "High-bypass fan", year: 1970, cost: 2_600_000, requires: ['bypass', 'mainframe'], demand: 0.03, perks: { cost: 0.94 }, desc: "Fans as wide as a cabin." },
-  { id: 'injection', lane: 'engines', name: "Digital engine control", year: 1984, cost: 2_200_000, requires: ['turbine', 'microchip'], demand: 0.01, perks: { cost: 0.92 }, desc: "A computer (FADEC) gives every engine exactly the fuel it needs." },
-  { id: 'geared', lane: 'engines', name: "Geared fan", year: 2016, cost: 3_600_000, requires: ['highbypass', 'composites'], demand: 0.03, perks: { cost: 0.94 }, desc: "Fan and turbine each turn at their own best speed." },
-  // Airframe and materials
-  { id: 'alloys', lane: 'airframe', name: "Light alloys", cost: 150_000, requires: [], demand: 0.01, perks: { planePrice: 0.95 }, desc: "Lighter airframes with fewer parts." },
-  { id: 'heat', lane: 'airframe', name: "Superalloys", cost: 320_000, requires: ['alloys'], demand: 0.01, perks: { retrofit: 0.88 }, desc: "Parts that survive the hot side of an engine." },
-  { id: 'pressure', lane: 'airframe', name: "Pressurised cabin", year: 1940, cost: 300_000, requires: ['alloys'], demand: 0.03, perks: { grace: 1.08 }, desc: "Flies above the weather and climbs without sore ears." },
-  { id: 'tanks', lane: 'airframe', name: "Extra tanks", cost: 400_000, requires: ['pressure'], upgrade: 'tanks', desc: "The sealant of pressurised cabins turns wings into tanks." },
-  { id: 'fatigue', lane: 'airframe', name: "Fatigue testing", year: 1954, cost: 550_000, requires: ['alloys', 'checks'], demand: 0.02, perks: { drain: 0.92 }, desc: "Finds the cracks in a water tank, not in the air. Learned the hard way from the Comet." },
-  { id: 'swept', lane: 'airframe', name: "Swept wings", year: 1958, cost: 1_200_000, requires: ['turbine', 'fatigue'], demand: 0.02, perks: { cost: 0.97 }, desc: "Made for high speed, and the older planes borrow the smooth lines." },
-  { id: 'supercrit', lane: 'airframe', name: "Supercritical wing", year: 1974, cost: 1_700_000, requires: ['swept', 'mainframe'], demand: 0.01, perks: { cost: 0.96 }, desc: "A flat top keeps the shock wave small. Drawn by a computer." },
-  { id: 'winglets', lane: 'airframe', name: "Winglets", year: 1989, cost: 1_500_000, requires: ['supercrit'], demand: 0.03, perks: { cost: 0.97 }, desc: "Bent wingtips save fuel, and look good on posters." },
-  { id: 'composites', lane: 'airframe', name: "Carbon composites", year: 2011, cost: 3_200_000, requires: ['winglets', 'microchip'], demand: 0.04, perks: { cost: 0.95, retrofit: 0.9 }, desc: "Baked, not riveted. No rust, fewer inspections." },
-  // Safety and navigation
-  { id: 'checks', lane: 'safety', name: "Checklists", year: 1935, cost: 120_000, requires: [], demand: 0.01, perks: { grace: 1.1 }, desc: "Nothing forgotten, however long the day. Calms nervous travellers." },
-  { id: 'radio', lane: 'safety', name: "VOR beacons", year: 1946, cost: 140_000, requires: [], demand: 0.01, perks: { routePrice: 0.9 }, desc: "New routes are quick to set up when radio marks the way." },
-  { id: 'ils', lane: 'safety', name: "ILS", year: 1949, cost: 360_000, requires: ['checks', 'radio'], demand: 0.01, perks: { holding: 0.9 }, desc: "Instrument landing system: lands in fog instead of circling above it." },
-  { id: 'radar', lane: 'safety', name: "Approach radar", year: 1952, cost: 480_000, requires: ['radio'], demand: 0.01, perks: { holding: 0.92 }, desc: "Lines planes up closer together." },
-  { id: 'simulator', lane: 'safety', name: "Flight simulator", year: 1954, cost: 600_000, requires: ['checks', 'transistor'], demand: 0.02, perks: { drain: 0.93 }, desc: "Crews practise the bad days on the ground." },
-  { id: 'atc', lane: 'safety', name: "Air traffic control", year: 1958, cost: 900_000, requires: ['radar', 'transistor', 'checks'], demand: 0.02, perks: { holding: 0.9 }, desc: "One controlled sky, with take-off and landing to the minute." },
-  { id: 'recorder', lane: 'safety', name: "Flight recorder", year: 1958, cost: 420_000, requires: ['checks'], demand: 0.02, perks: { drain: 0.95 }, desc: "Every accident happens only once." },
-  { id: 'autoland', lane: 'safety', name: "Autoland", year: 1965, cost: 950_000, requires: ['ils', 'transistor'], demand: 0.02, perks: { holding: 0.88 }, desc: "The wheels touch down before the pilots see the runway." },
-  { id: 'inertial', lane: 'safety', name: "Inertial navigation", year: 1970, cost: 850_000, requires: ['radio', 'transistor'], demand: 0.01, perks: { routePrice: 0.92 }, desc: "Gyroscopes know the way across an ocean." },
-  { id: 'gpws', lane: 'safety', name: "Ground proximity warning", year: 1974, cost: 700_000, requires: ['radar', 'recorder'], demand: 0.04, perks: { drain: 0.9 }, desc: "Pull up! Travellers notice that flying became safer." },
-  { id: 'crm', lane: 'safety', name: "Crew resource management", year: 1981, cost: 900_000, requires: ['simulator', 'recorder'], demand: 0.02, perks: { drain: 0.9, grace: 1.1 }, desc: "The captain listens to the crew, so small problems stay small." },
-  { id: 'etops', lane: 'safety', name: "ETOPS", year: 1985, cost: 1_900_000, requires: ['highbypass', 'crm'], demand: 0.03, perks: { cost: 0.97, routePrice: 0.92 }, desc: "Two reliable engines may cross oceans on the shortest way." },
-  { id: 'tcas', lane: 'safety', name: "Collision avoidance", year: 1993, cost: 1_400_000, requires: ['atc', 'microchip'], demand: 0.03, perks: { drain: 0.9 }, desc: "TCAS: planes talk to each other, and the crew hears which way to turn." },
-  { id: 'gps', lane: 'safety', name: "GPS navigation", year: 1994, cost: 2_000_000, requires: ['inertial', 'microchip'], demand: 0.02, perks: { cost: 0.95, routePrice: 0.9 }, desc: "Straight from A to B instead of from beacon to beacon." },
-  // Computers
-  { id: 'punch', lane: 'computers', name: "Punched cards", cost: 130_000, requires: [], demand: 0.01, perks: { turnaround: 0.96 }, desc: "Passenger lists without handwriting." },
-  { id: 'transistor', lane: 'computers', name: "Transistors", year: 1954, cost: 300_000, requires: ['punch'], demand: 0.01, perks: { gatePrice: 0.92 }, desc: "Small and reliable electronics, also at the gate." },
-  { id: 'mainframe', lane: 'computers', name: "Mainframe", year: 1964, cost: 700_000, requires: ['transistor'], demand: 0.02, perks: { turnaround: 0.95 }, desc: "Plans crews, fuel and bags overnight." },
-  { id: 'booking', lane: 'computers', name: "Reservation system", year: 1964, cost: 1_100_000, requires: ['mainframe', 'tourist'], demand: 0.05, perks: { queue: 1.1 }, desc: "Any travel agent can book any seat within seconds." },
-  { id: 'microchip', lane: 'computers', name: "Microchips", year: 1971, cost: 1_200_000, requires: ['mainframe'], demand: 0.01, perks: { retrofit: 0.85, gatePrice: 0.95 }, desc: "A whole computer on a fingernail." },
-  { id: 'datalink', lane: 'computers', name: "ACARS datalink", year: 1978, cost: 1_000_000, requires: ['microchip', 'radio'], demand: 0.01, perks: { turnaround: 0.95 }, desc: "The plane texts ahead: the fuel truck is waiting when it lands." },
-  { id: 'efis', lane: 'computers', name: "Glass cockpit", year: 1982, cost: 1_300_000, requires: ['microchip', 'checks'], demand: 0.01, perks: { cost: 0.96, grace: 1.05 }, desc: "Screens instead of dials: two people fly what used to take three." },
-  { id: 'fms', lane: 'computers', name: "Flight management computer", year: 1982, cost: 1_700_000, requires: ['microchip', 'inertial'], demand: 0.01, perks: { cost: 0.95 }, desc: "Finds the cheapest speed and height for every flight." },
-  { id: 'flybywire', lane: 'computers', name: "Fly-by-wire", year: 1988, cost: 2_300_000, requires: ['fms', 'efis', 'swept'], demand: 0.03, perks: { cost: 0.98, drain: 0.92 }, desc: "Wires replace cables, and the computer guards the limits." },
-  { id: 'internet', lane: 'computers', name: "Online booking", year: 1996, cost: 1_700_000, requires: ['microchip', 'booking'], demand: 0.09, perks: { queue: 1.05 }, desc: "Everybody is a travel agent now. Be ready for them." },
-  { id: 'mobile', lane: 'computers', name: "Mobile boarding pass", year: 2007, cost: 1_500_000, requires: ['internet', 'datalink'], demand: 0.02, perks: { turnaround: 0.95 }, desc: "No paper, no counter, no queue at the counter." },
-  // Cabin and service. More comfort can cost time or money
-  { id: 'cabin', lane: 'cabin', name: "Cabin layout", cost: 230_000, requires: [], upgrade: 'cabin', desc: "Fits more seats in the same cabin." },
-  { id: 'meals', lane: 'cabin', name: "Hot meals", cost: 90_000, requires: [], demand: 0.04, perks: { cost: 1.02 }, desc: "Roast beef at 5,000 metres. Everybody talks about it, and somebody has to carry the oven." },
-  { id: 'handling', lane: 'cabin', name: "Baggage belts", cost: 220_000, requires: ['cabin'], demand: 0.01, perks: { turnaround: 0.95 }, desc: "Carts and belts instead of carrying." },
-  { id: 'tourist', lane: 'cabin', name: "Tourist class", year: 1952, cost: 360_000, requires: ['handling', 'punch'], demand: 0.04, perks: { queue: 1.08 }, desc: "Flying is no longer only for the rich, and they do not mind a wait." },
-  { id: 'jetbridge', lane: 'cabin', name: "Jet bridges", year: 1959, cost: 750_000, requires: ['handling', 'piers'], demand: 0.02, perks: { turnaround: 0.94 }, desc: "Walk on board with dry feet." },
-  { id: 'movies', lane: 'cabin', name: "In-flight films", year: 1961, cost: 450_000, requires: ['meals', 'tourist'], demand: 0.05, perks: { cost: 1.01 }, desc: "A projector in the aisle." },
-  { id: 'lounges', lane: 'cabin', name: "Lounges", cost: 550_000, requires: ['tourist', 'waiting'], demand: 0.02, perks: { grace: 1.12 }, desc: "A good chair makes a long wait shorter." },
-  { id: 'containers', lane: 'cabin', name: "Baggage containers", year: 1970, cost: 950_000, requires: ['handling', 'mainframe'], demand: 0.01, perks: { turnaround: 0.92 }, desc: "Packed before the plane arrives." },
-  { id: 'piano', lane: 'cabin', name: "Piano bar", year: 1971, cost: 1_200_000, requires: ['lounges', 'movies'], demand: 0.08, perks: { turnaround: 1.02 }, desc: "Cocktails upstairs. It fills posters more than seats, and somebody has to load the piano." },
-  // Marketing: a lot of demand for little money and nothing to carry it with (owner: the player has to find the balance)
-  { id: 'ads', lane: 'marketing', name: "Newspaper ads", cost: 100_000, requires: [], demand: 0.06, desc: "Tells everybody that you exist." },
-  { id: 'agents', lane: 'marketing', name: "Travel agents", cost: 220_000, requires: ['ads'], demand: 0.07, desc: "A shop in every town that sells your seats." },
-  { id: 'television', lane: 'marketing', name: "Television ads", cost: 400_000, requires: ['agents', 'radio'], demand: 0.08, desc: "Blue skies in every living room." },
-  { id: 'packages', lane: 'marketing', name: "Package holidays", cost: 600_000, requires: ['agents', 'tourist'], demand: 0.1, desc: "Flight, hotel and sunburn for one price." },
-  { id: 'club', lane: 'marketing', name: "Frequent flyers", year: 1981, cost: 800_000, requires: ['television', 'mainframe'], demand: 0.09, desc: "The computer remembers who comes back, and rewards them." },
-  { id: 'jetset', lane: 'marketing', name: "World campaign", cost: 1_300_000, requires: ['packages', 'club'], demand: 0.12, desc: "Film stars on your stairs, posters on every continent." },
-  { id: 'yield', lane: 'marketing', name: "Yield management", year: 1985, cost: 1_400_000, requires: ['booking', 'club'], demand: 0.08, perks: { routePrice: 0.95 }, desc: "The last seats are cheap, so none stay empty." },
-  { id: 'alliance', lane: 'marketing', name: "Airline alliance", year: 1997, cost: 2_600_000, requires: ['yield', 'jetset'], demand: 0.12, perks: { gatePrice: 0.9 }, desc: "Partners on every continent sell your seats and share their gates." },
-  // Airports: these also have to be built, airport by airport
-  { id: 'stands', lane: 'airports', name: "Extra stands", cost: 40_000, requires: [], opens: { gates: 4 }, demand: 0.01, desc: "Paint, lights and stairs for more planes at once." },
-  { id: 'concrete', lane: 'airports', name: "Paved runways", cost: 80_000, requires: [], opens: { runway: 1800 }, demand: 0.01, desc: "Concrete instead of grass and gravel." },
-  { id: 'waiting', lane: 'airports', name: "Waiting hall", cost: 70_000, requires: ['stands'], opens: { queue: 2 }, demand: 0.01, desc: "A roof over people who used to queue outside." },
-  { id: 'lighting', lane: 'airports', name: "Approach lights", year: 1949, cost: 160_000, requires: ['concrete'], demand: 0.01, perks: { holding: 0.94 }, desc: "A row of lamps shows the way down." },
-  { id: 'piers', lane: 'airports', name: "Pier terminal", cost: 300_000, requires: ['stands', 'concrete'], opens: { gates: 6 }, demand: 0.01, desc: "A long building with planes on both sides." },
-  { id: 'halls', lane: 'airports', name: "Departure hall", cost: 650_000, requires: ['waiting', 'tourist'], opens: { queue: 3 }, demand: 0.01, desc: "Built for crowds, with a counter for every flight." },
-  { id: 'longrunway', lane: 'airports', name: "Long runways", cost: 500_000, requires: ['lighting'], opens: { runway: 2500 }, demand: 0.01, perks: { runwayPrice: 0.85 }, desc: "Thick enough for heavy planes, and proof against jet exhaust." },
-  { id: 'terminals', lane: 'airports', name: "Satellite terminal", cost: 1_000_000, requires: ['piers', 'mainframe'], opens: { gates: 8 }, demand: 0.01, desc: "Planes all around, with the gates assigned by computer." },
-  { id: 'peoplemover', lane: 'airports', name: "People mover", year: 1971, cost: 1_300_000, requires: ['terminals', 'halls'], demand: 0.02, perks: { queue: 1.1 }, desc: "A little train between the gates." },
-  { id: 'waves', lane: 'airports', name: "Hub waves", year: 1978, cost: 900_000, requires: ['piers', 'mainframe'], demand: 0.03, perks: { turnaround: 0.9, grace: 0.95 }, desc: "All planes arrive together and leave together. Quick changes, crowded halls." },
+  // Technology: science is the trunk, the planes branch off from it, so each plane is a choice
+  { id: 'heron', lane: 'planes', name: "Heron 28", cost: 220_000, requires: [], unlocksType: 'heron', desc: "A bigger twin with more range." },
+  { id: 'cabin', lane: 'planes', name: "More seats", cost: 230_000, requires: ['heron'], upgrade: 'cabin', desc: "The same cabin, with the chairs closer together." },
+  { id: 'pelican', lane: 'planes', name: "Pelican 44", cost: 500_000, requires: ['pressure'], unlocksType: 'pelican', desc: "The first pressurised plane: quick, and happy on short runways." },
+  { id: 'albatross', lane: 'planes', name: "Albatross 60", cost: 1_100_000, requires: ['radio'], unlocksType: 'albatross', desc: "Four engines, made to cross oceans." },
+  { id: 'condor', lane: 'planes', name: "Condor 95", cost: 2_300_000, requires: ['tanks'], unlocksType: 'condor', desc: "The last great piston airliner. No propeller plane flies further." },
+  { id: 'kestrel', lane: 'planes', name: "Kestrel 70", cost: 1_250_000, requires: ['turbine'], unlocksType: 'kestrel', desc: "The first turboprop: a fast shuttle for short and medium distances." },
+  { id: 'swift', lane: 'planes', name: "Swift 100", cost: 2_100_000, requires: ['efficiency'], unlocksType: 'swift', desc: "As fast as propellers get, and cheap to run. Not for the longest routes." },
+  { id: 'jet', lane: 'planes', name: "Arrow 110", cost: 5_500_000, requires: ['swept', 'longrunway'], unlocksType: 'arrow', desc: "The first jet airliner. Fast and thirsty, and it needs long runways." },
+  { id: 'dart', lane: 'planes', name: "Dart 150", cost: 5_500_000, requires: ['bypass'], unlocksType: 'dart', desc: "A twin jet that makes money on short hops." },
+  { id: 'winglets', lane: 'planes', name: "Winglets", year: 1989, cost: 2_500_000, requires: ['dart'], demand: 0.03, perks: { cost: 0.88 }, desc: "Bent wingtips save fuel, and look good on posters." },
+  { id: 'titan', lane: 'planes', name: "Titan 300", cost: 9_000_000, requires: ['winglets', 'halls'], unlocksType: 'titan', desc: "Two aisles. Wonderful when it is full, ruinous when it is not. Three hundred people at once need a big hall." },
+  { id: 'composites', lane: 'planes', name: "Carbon-fibre planes", year: 2011, cost: 5_000_000, requires: ['titan'], demand: 0.06, perks: { cost: 0.87 }, desc: "Baked, not riveted. Light, and it never rusts." },
+  { id: 'tuning', lane: 'science', name: "Engine tuning", cost: 180_000, requires: [], upgrade: 'tuning', desc: "More speed. On short hops that hardly gives extra flights, but it does attract people." },
+  { id: 'pressure', lane: 'science', name: "Pressurised cabin", year: 1940, cost: 300_000, requires: ['tuning'], demand: 0.06, desc: "Strong engines pump air into the cabin: fly above the weather, without sore ears." },
+  { id: 'radio', lane: 'science', name: "Radio beacons", year: 1946, cost: 250_000, requires: ['pressure'], perks: { routePrice: 0.85 }, desc: "New connections are quick to set up when radio marks the way." },
+  { id: 'tanks', lane: 'science', name: "Extra fuel tanks", cost: 600_000, requires: ['radio'], upgrade: 'tanks', desc: "Now that planes find their way, they can go further." },
+  { id: 'turbine', lane: 'science', name: "Turboprop engines", year: 1953, cost: 900_000, requires: ['tanks'], demand: 0.04, perks: { cost: 0.92 }, desc: "Fewer moving parts, hardly any vibration." },
+  { id: 'efficiency', lane: 'science', name: "Fuel-saving engines", cost: 800_000, requires: ['turbine'], upgrade: 'efficiency', desc: "Hotter engines burn less fuel." },
+  { id: 'swept', lane: 'science', name: "Swept wings", year: 1958, cost: 2_000_000, requires: ['efficiency'], demand: 0.04, perks: { cost: 0.93 }, desc: "Made for the speed of jets, and the older planes borrow the smooth lines." },
+  { id: 'microchip', lane: 'science', name: "Computers", year: 1964, cost: 1_200_000, requires: ['swept'], demand: 0.03, perks: { turnaround: 0.95, cost: 0.96 }, desc: "As big as a room. Plans crews, fuel and bags overnight." },
+  { id: 'bypass', lane: 'science', name: "Turbofan engines", year: 1970, cost: 2_800_000, requires: ['microchip'], demand: 0.05, perks: { cost: 0.87 }, desc: "A fan as wide as a cabin: quieter and thriftier." },
+  { id: 'recorder', lane: 'science', name: "Black box", year: 1975, cost: 800_000, requires: ['bypass'], demand: 0.06, perks: { drain: 0.75 }, desc: "Every accident happens only once. Travellers notice that flying became safer." },
+  { id: 'simulator', lane: 'science', name: "Flight simulator", year: 1980, cost: 1_000_000, requires: ['recorder'], demand: 0.04, perks: { drain: 0.73 }, desc: "Crews practise the bad days on the ground." },
+  { id: 'gps', lane: 'science', name: "GPS navigation", year: 1994, cost: 3_000_000, requires: ['simulator'], demand: 0.03, perks: { cost: 0.92, routePrice: 0.77 }, desc: "Straight from A to B instead of from beacon to beacon." },
+  // Demand. Advertising: a lot of it for little money and nothing to carry it with (owner: the player has to find the balance)
+  { id: 'ads', lane: 'advertising', name: "Newspaper ads", cost: 100_000, requires: [], demand: 0.06, desc: "Tells everybody that you exist." },
+  { id: 'agents', lane: 'advertising', name: "Travel agents", cost: 220_000, requires: ['ads'], demand: 0.08, desc: "A shop in every town that sells your seats." },
+  { id: 'television', lane: 'advertising', name: "Television ads", cost: 400_000, requires: ['agents'], demand: 0.1, desc: "Blue skies in every living room." },
+  { id: 'packages', lane: 'advertising', name: "Package holidays", cost: 600_000, requires: ['television', 'tourist'], demand: 0.12, desc: "Flight, hotel and sunburn for one price." },
+  { id: 'jetset', lane: 'advertising', name: "World campaign", cost: 1_300_000, requires: ['packages'], demand: 0.14, desc: "Film stars on your stairs, posters on every continent." },
+  { id: 'booking', lane: 'advertising', name: "Computer booking", year: 1964, cost: 1_200_000, requires: ['jetset', 'microchip'], demand: 0.1, perks: { queue: 1.15 }, desc: "Any travel agent can book any seat within seconds." },
+  { id: 'yield', lane: 'advertising', name: "Last-minute deals", year: 1985, cost: 1_400_000, requires: ['booking'], demand: 0.09, desc: "The last seats are cheap, so none stay empty." },
+  { id: 'internet', lane: 'advertising', name: "Online booking", year: 1996, cost: 2_500_000, requires: ['booking'], demand: 0.15, desc: "Everybody is a travel agent now. Be ready for them." },
+  { id: 'alliance', lane: 'advertising', name: "Airline alliance", year: 1997, cost: 4_000_000, requires: ['internet', 'terminals'], demand: 0.15, perks: { gatePrice: 0.8 }, desc: "Partners on every continent sell your seats, and move into your new terminal." },
+  // Comfort can cost time or money
+  { id: 'meals', lane: 'comfort', name: "Hot meals", cost: 90_000, requires: [], demand: 0.05, perks: { cost: 1.02 }, desc: "Roast beef at 5,000 metres. Everybody talks about it, and somebody has to carry the oven." },
+  { id: 'tourist', lane: 'comfort', name: "Economy class", year: 1952, cost: 360_000, requires: ['meals', 'cabin'], demand: 0.07, perks: { queue: 1.08 }, desc: "Flying is no longer only for the rich. Cheap tickets need more seats." },
+  { id: 'movies', lane: 'comfort', name: "In-flight films", year: 1961, cost: 450_000, requires: ['tourist'], demand: 0.06, perks: { cost: 1.01 }, desc: "A projector in the aisle." },
+  { id: 'lounges', lane: 'comfort', name: "Airport lounges", cost: 550_000, requires: ['movies', 'waiting'], demand: 0.04, perks: { grace: 1.25 }, desc: "A good chair in the waiting hall makes a long wait shorter." },
+  { id: 'piano', lane: 'comfort', name: "Piano bar", year: 1971, cost: 1_200_000, requires: ['lounges'], demand: 0.1, perks: { turnaround: 1.02 }, desc: "Cocktails upstairs. It fills posters more than seats, and somebody has to load the piano." },
+  { id: 'club', lane: 'comfort', name: "Frequent flyers", year: 1981, cost: 1_100_000, requires: ['lounges'], demand: 0.11, perks: { grace: 1.17 }, desc: "Who comes back gets a card, a seat in the lounge and a little more patience." },
+  { id: 'mobile', lane: 'comfort', name: "Mobile boarding pass", year: 2007, cost: 1_800_000, requires: ['internet'], demand: 0.05, perks: { turnaround: 0.85 }, desc: "No paper, no counter, no queue at the counter." },
+  // Buildings: what these open also has to be built, airport by airport
+  { id: 'stands', lane: 'terminals', name: "Extra gates", cost: 40_000, requires: [], opens: { gates: 4 }, desc: "Paint, lights and stairs for more planes at once." },
+  { id: 'waiting', lane: 'terminals', name: "Waiting hall", cost: 70_000, requires: ['stands'], opens: { queue: 2 }, desc: "A roof over people who used to queue outside." },
+  { id: 'handling', lane: 'terminals', name: "Baggage belts", cost: 180_000, requires: ['waiting'], perks: { turnaround: 0.88 }, desc: "Carts and belts instead of carrying." },
+  { id: 'piers', lane: 'terminals', name: "Bigger terminal", cost: 250_000, requires: ['handling'], opens: { gates: 6 }, desc: "A long building with planes on both sides." },
+  { id: 'jetbridge', lane: 'terminals', name: "Jet bridges", year: 1959, cost: 750_000, requires: ['piers'], demand: 0.04, perks: { turnaround: 0.86 }, desc: "Walk on board with dry feet." },
+  { id: 'halls', lane: 'terminals', name: "Departure hall", cost: 650_000, requires: ['jetbridge', 'tourist'], opens: { queue: 3 }, desc: "Built for the crowds of economy class, with a counter for every flight." },
+  { id: 'terminals', lane: 'terminals', name: "Second terminal", cost: 1_200_000, requires: ['halls'], opens: { gates: 8 }, desc: "Planes all around." },
+  { id: 'peoplemover', lane: 'terminals', name: "Airport train", year: 1971, cost: 1_500_000, requires: ['terminals'], perks: { queue: 1.1 }, desc: "A little train between the terminals." },
+  { id: 'concrete', lane: 'runways', name: "Paved runways", cost: 80_000, requires: [], opens: { runway: 1800 }, desc: "Concrete instead of grass and gravel." },
+  { id: 'lighting', lane: 'runways', name: "Runway lights", year: 1949, cost: 160_000, requires: ['concrete'], perks: { holding: 0.95 }, desc: "A row of lamps shows the way down." },
+  { id: 'longrunway', lane: 'runways', name: "Long runways", cost: 500_000, requires: ['lighting'], opens: { runway: 2500 }, perks: { runwayPrice: 0.85 }, desc: "Thick enough for heavy planes, and proof against jet exhaust." },
+  { id: 'radar', lane: 'runways', name: "Radar", year: 1952, cost: 480_000, requires: ['longrunway'], perks: { holding: 0.85 }, desc: "Lines planes up closer together." },
+  { id: 'atc', lane: 'runways', name: "Air traffic control", year: 1958, cost: 1_100_000, requires: ['radar'], perks: { holding: 0.85 }, desc: "One controlled sky, with take-off and landing to the minute." },
+  { id: 'autoland', lane: 'runways', name: "Automatic landing", year: 1965, cost: 1_600_000, requires: ['atc', 'microchip'], perks: { holding: 0.9 }, desc: "A computer puts the wheels down before the pilots see the runway." },
 ];
 
 export const UPGRADE_EFFECT: Record<UpgradeId, { seats?: number; speed?: number; range?: number; cost?: number }> = {

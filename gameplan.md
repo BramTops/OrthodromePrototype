@@ -339,16 +339,18 @@ Planes stay on their connection and sell for 50%. A new plane includes Extra tan
 
 ### Tech tree
 
-Current numbers: `RESEARCH` in `src/sim/balance.ts`. Rules (owner, 2026-12-27):
+Current numbers: `RESEARCH` in `src/sim/balance.ts`. Rules (owner, 2026-12-27; tracts, fewer technologies and words 2026-12-28):
 
 - The player decides how to expand: there are almost always several useful options, none of them obvious. Steps are small, sometimes substantial, never a shock.
-- Key technologies need several others, from other fields too.
+- Three tracts: Technology (planes and what makes them possible), Demand (advertising and comfort) and Buildings (terminals and runways). About six choices at a time, a long way to go sideways.
+- A few technologies wait for one in another tract. Only when that explains itself: a jet needs a long runway, computer booking needs computers.
 - Every upgrade (planes, gates, queues, runways) has to be researched first.
 - A technology unlocks something, or raises demand everywhere together with a small operational benefit. Marketing only raises demand: profitable, but too much of it overloads the network.
 - No era effects. "Jet age" is only a label. Demand follows the average speed of the planes at an airport, the market (grows by itself) and research, all with a delay of about 30 days.
 - Ignoring research or choosing badly makes the game much harder.
-- The screen shows only what can be researched now, the researched technologies that led there and a preview one step further. At every step there are several choices, some smart, others less so.
-- Technologies are real ones with their year (ILS, GPS, crew resource management), translated to existing game mechanics.
+- The screen opens at what can be researched now; the future fades out to the right. At every step there are several choices, some smart, others less so.
+- Technologies are real ones that ordinary people recognise (black box, jet bridges, GPS), translated to existing game mechanics.
+- Effects are told in words (slightly, noticeably, moderately, greatly, massively, doubles), not percentages. Figures only in the tooltip, and for what people can picture: seats, speed, range, gates, runway metres.
 
 ### Unlocking and airports
 

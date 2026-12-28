@@ -336,54 +336,68 @@ td select { border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px;
 .statistics .split .num { font-weight: 600; }
 @media (max-width: 800px) { .statistics .kvs { grid-template-columns: 1fr 1fr; } }
 
-/* Tech tree: `--c` = colour of the field. Filled = researched, bright = can be researched now, faded = one step further */
-.modal.tree { width: min(1200px, 98vw); }
+/* Tech tree: `--c` = colour of the tract. Every tract also has its own pattern and shape of card, so the colour is not the only difference */
+.modal.tree { width: min(1640px, 98vw); }
 .modal.tree > * { flex: none; }
-.modal.tree > .techtree { flex: 0 1 auto; min-height: 320px; overflow: auto; margin: 0 -4px 4px; padding: 0 4px 6px; }
 .modal.tree summary { padding-top: 10px; color: var(--dim); font-weight: 600; cursor: pointer; }
-.techtree .canvas { position: relative; margin: 0 auto; transition: height 0.35s; }
-.canvas .cols { position: sticky; top: 0; z-index: 2; height: 26px; background: #101928; }
-.canvas h4 { position: absolute; top: 0; margin: 0; text-align: center; color: var(--dim); font-size: 12px; }
+.tech-head { margin: 0 0 6px; }
+.tech-head b { color: var(--warn); }
+.tracts { position: relative; display: grid; gap: 7px; }
+.tract { position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr); overflow: hidden; border: 1px solid color-mix(in srgb, var(--c) 32%, #101928); border-radius: 10px; background: color-mix(in srgb, var(--c) 6%, #0c1422); }
+.tract > header { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 10px 12px; border-right: 3px solid var(--c); background: color-mix(in srgb, var(--c) 17%, #0c1422); }
+.tract > header .ico { margin: 0; font-size: 30px; color: var(--c); }
+.tract h3 { margin: 0; font-size: 16px; color: var(--c); }
+.tract header p { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.35; }
+.tract header .btn { margin-top: 4px; }
+.trail { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 calc(100% - 220px), transparent); }
+.tract.technology .trail { background: repeating-linear-gradient(115deg, transparent 0 22px, color-mix(in srgb, var(--c) 5%, transparent) 22px 24px); }
+.tract.demand .trail { background: radial-gradient(color-mix(in srgb, var(--c) 13%, transparent) 1.5px, transparent 2px) 0 0 / 18px 18px; }
+.tract.buildings .trail { background: linear-gradient(color-mix(in srgb, var(--c) 6%, transparent) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, color-mix(in srgb, var(--c) 6%, transparent) 1px, transparent 1px) 0 0 / 24px 24px; }
+.trail .canvas { position: relative; }
 .canvas > svg { position: absolute; inset: 0; pointer-events: none; }
-.canvas > svg path { fill: none; stroke: var(--c); stroke-width: 2; opacity: 0.55; transition: opacity 0.15s, d 0.4s; animation: link-in 0.6s; }
-@keyframes link-in { from { opacity: 0; } }
-.canvas > svg .now { stroke-dasharray: 4 6; opacity: 0.4; }
-.canvas.focus > svg path:not(.lit) { opacity: 0.1; }
-.canvas > svg .lit { opacity: 1; stroke-width: 3; }
-.tech { position: absolute; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 3px 12px 3px 6px; text-align: left; border: 1px solid; border-radius: 10px; transition: left 0.4s, top 0.4s, width 0.4s, height 0.4s, opacity 0.15s, box-shadow 0.15s; animation: tech-in 0.4s; }
-@keyframes tech-in { from { opacity: 0; transform: translateX(24px); } }
-.tech .art { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; font-size: 27px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, #0a111d); }
+.canvas > svg path { fill: none; stroke: color-mix(in srgb, var(--c) 30%, #101928); stroke-width: 3; }
+.canvas > svg .now { stroke: color-mix(in srgb, var(--c) 75%, #101928); stroke-dasharray: 7 5; }
+.canvas > svg .done { stroke: var(--c); }
+.node { position: absolute; }
+.tech { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 9px; width: 100%; height: 100%; padding: 4px 10px 4px 7px; text-align: left; border: 1px solid; border-radius: 10px; }
+.demand .tech { border-radius: 24px; padding-left: 10px; }
+.demand .tech .art { border-radius: 50%; }
+.buildings .tech, .buildings .tech .art { border-radius: 2px; }
+.tech .art { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 8px; font-size: 29px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, #0a111d); }
 .tech .art .ico { margin: 0; color: inherit; }
 .tech .text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
-.tech b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tech .lane { margin-left: 8px; color: var(--c); font-size: 11px; font-weight: 400; opacity: 0.8; }
-.tech small { display: flex; gap: 0 8px; font-size: 11px; white-space: nowrap; }
-.fx-more { color: #9fdcf5; }
-.fx-save { color: #86e3bd; }
-.fx-demand { color: #ffd166; }
-.fx-worse { color: #ff8f7d; }
-.tech-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 0 0 12px; }
-.tech-head .kinds { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
-.tech-head .kinds i { font-style: normal; white-space: nowrap; }
-.tech-head .kinds i::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: currentColor; }
-.tech .price { font-size: 13px; font-weight: 600; }
-.tech.done { padding-right: 8px; gap: 7px; border-color: color-mix(in srgb, var(--c) 50%, #101928); background: color-mix(in srgb, var(--c) 20%, #101928); cursor: default; }
-.tech.done .art { width: 28px; height: 28px; font-size: 20px; color: #0a111d; background: var(--c); }
-.tech.done b { font-size: 12px; }
-.tech.done .price { color: var(--c); }
-.tech.now { border-color: var(--c); background: #1a2940; cursor: pointer; box-shadow: var(--raised), 0 0 14px color-mix(in srgb, var(--c) 24%, transparent); }
-.tech.now .price { color: #fff; }
-.tech.poor { box-shadow: none; border-color: color-mix(in srgb, var(--c) 35%, #101928); background: #131d2e; cursor: not-allowed; }
-.tech.poor .art, .tech.poor .text { opacity: 0.55; }
-.tech.poor .price { color: #ff8f7d; }
-.tech.next { grid-template-columns: auto 1fr; border-style: dashed; border-color: var(--line); background: #111a29; cursor: not-allowed; }
-.tech.next .art, .tech.next .text { opacity: 0.6; }
-.tech.next .art { width: 34px; height: 34px; font-size: 23px; }
-.tech.next b { font-size: 12.5px; }
-.tech.next .price { position: absolute; right: 12px; top: 6px; color: var(--dim); font-size: 12px; }
-.tech:hover, .tech:focus-visible { z-index: 1; outline: 2px solid var(--c); outline-offset: 2px; }
-.tech.off { opacity: 0.35; }
-@media (prefers-reduced-motion: reduce) { .tech, .techtree .canvas, .canvas > svg path { transition: none; animation: none; } }
+.tech b, .tech small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tech b { padding-right: 38px; font-size: 13px; font-weight: 600; }
+.tech small { font-size: 11.5px; color: #c4d0de; }
+.tech small.worse { color: #ff8f7d; }
+.tech .price { position: absolute; right: 11px; top: 8px; font-size: 12px; font-weight: 600; }
+.node.done .tech { border-color: transparent; background: color-mix(in srgb, var(--c) 24%, #101928); cursor: default; }
+.node.done .art { color: #0a111d; background: var(--c); }
+.node.done .price { color: var(--c); }
+.node.now .tech { border: 2px solid var(--c); background: #1d2e48; cursor: pointer; box-shadow: var(--raised), 0 0 16px color-mix(in srgb, var(--c) 38%, transparent); }
+.node.now .price { color: #fff; }
+.node.poor .tech { box-shadow: none; cursor: not-allowed; }
+.node.poor .price { color: #ff8f7d; }
+.node.later .tech { border: 1px dashed color-mix(in srgb, var(--c) 40%, #101928); background: #0f1828; cursor: not-allowed; }
+.node.later :is(.art, .text, .price) { opacity: 0.62; }
+.node.far :is(.art, .text, .price) { opacity: 0.36; }
+.node.far small { display: none; }
+.lock { position: absolute; z-index: 1; left: 12px; top: -11px; display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px 0 6px; border: 0; border-radius: 10px; color: #0a111d; background: var(--c); font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; box-shadow: 0 0 0 3px #0c1422; }
+.lock:hover, .lock:focus-visible { filter: brightness(1.2); }
+.opens { position: absolute; z-index: 1; right: 12px; bottom: -10px; height: 18px; padding: 0 7px; border: 1px solid var(--c); border-radius: 9px; color: var(--c); background: #0c1422; font-size: 10.5px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.tech:hover, .tech:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+.tracts.focus .node:not(.lit) .tech { opacity: 0.6; }
+.tracts .tech { transition: opacity 0.15s; }
+.node.found .tech { animation: tech-found 0.5s 0.35s 4 alternate; }
+@keyframes tech-found { to { box-shadow: 0 0 0 3px #fff, 0 0 26px var(--c); } }
+.tract .more { position: absolute; z-index: 2; top: 50%; right: 6px; translate: 0 -50%; display: grid; justify-items: center; gap: 2px; min-width: 32px; padding: 6px 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #182438; font-size: 24px; line-height: 1; cursor: pointer; box-shadow: var(--raised); }
+.tract .more.back { right: auto; left: 156px; }
+.tract .more.has { border-color: var(--c); color: var(--c); }
+.tract .more small { width: 46px; font-size: 11px; line-height: 1.2; }
+.tract-links { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
+.tract-links path { fill: none; stroke-width: 4; stroke-dasharray: 2 8; stroke-linecap: round; filter: drop-shadow(0 0 3px #000); }
+@media (max-width: 800px) { .tract { grid-template-columns: 96px minmax(0, 1fr); } .tract header p { display: none; } .tract h3 { font-size: 13px; } .tract .more.back { left: 102px; } }
+@media (prefers-reduced-motion: reduce) { .node.found .tech { animation: none; outline: 3px solid #fff; } }
 
 .splash {
   position: fixed; inset: 0; padding: 4vw;
