@@ -10,7 +10,7 @@ interface Known extends Trigger { at: number; dismissed?: boolean }
 /** `known`: triggers that are not over yet, so a dismissed one stays away. `news`: new ones the game loop has not handled yet. */
 export interface Tracker { known: Map<string, Known>; news: Trigger[]; primed?: boolean }
 
-/** `slows`: a new one puts a faster game back to 1x. Nothing else does. */
+/** `slows`: a new one puts a faster game back to 1x. Only `redAlert` also keeps it there. */
 export const KINDS: Record<Kind, { slows: boolean }> = {
   soon: { slows: true },
   unconnected: { slows: true },
@@ -18,7 +18,12 @@ export const KINDS: Record<Kind, { slows: boolean }> = {
   drain: { slows: true },
 };
 
+export const HOLD_DAYS = 1 / 4; // a queue around its limit crosses it with every departure: its notification stays this long after the last time
+
 export const keyOf = (t: Trigger) => `${t.kind}.${t.i}`;
+
+/** Whether an airport is costing reputation: the game cannot go faster than 1x. As long as its red notification stays, also when that is dismissed. */
+export const redAlert = (sim: Sim, { known }: Tracker) => [...known.values()].some(k => k.kind === 'drain' && sim.day - k.at < HOLD_DAYS);
 
 /** Airports whose overflow clocks have not run back to 0 yet: overflowing there again is not news. */
 const unsettledAirports = (sim: Sim) => new Set(allQueues(sim.state).filter(q => q.over > 0).map(q => q.at));

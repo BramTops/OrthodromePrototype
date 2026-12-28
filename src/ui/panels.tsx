@@ -21,8 +21,8 @@ export type AaMode = 'off' | 'msaa' | 'smaa';
 /** Name of the era, for the feeling only: nothing depends on it. */
 const era = (sim: Sim) => [['gps', 'Satellite age'], ['titan', 'Wide-body age'], ['jet', 'Jet age']].find(([id]) => sim.researched.has(id) && sim.researched.has('jet'))?.[1] ?? 'Propeller era';
 
-/** Bar along the bottom: lists (they pop out above the bar), management (dialogs), company figures, time. */
-export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: ListId | null; setList(l: ListId | null): void }) {
+/** Bar along the bottom: lists (they pop out above the bar), management (dialogs), company figures, time. `slow`: no faster than 1x. */
+export function BottomBar(p: { speed: number; slow: boolean; setSpeed(s: number): void; list: ListId | null; setList(l: ListId | null): void }) {
   const { sim, dialog, setDialog } = useGame();
   const list = dialog ? null : p.list; // a dialog hides the list, closing it brings the list back
   const lists = {
@@ -70,9 +70,9 @@ export function BottomBar(p: { speed: number; setSpeed(s: number): void; list: L
         <Stat graph={graph(2)} label="Profit" value={<Num v={profit} fmt={v => `${money(v)}/d`} />} tone={profit < 0 ? 'bad' : 'good'} title="Profit per day (income averaged over the last 5 days)" />
         <Stat graph={graph(3)} label="Cash" value={<Num v={sim.cash} fmt={money} />} tone={sim.cash < 0 ? 'bad' : ''} />
         <Stat title={`World seed ${sim.seed}`} label={era(sim)} value={sim.date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })} />
-        <div className="well speeds" data-tip="Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)">
+        <div className="well speeds" data-tip={`Space: pause, 1-6: speed (1× = 1 game hour per 4 seconds)${p.slow ? '\nNo faster than 1× while an airport is losing you reputation' : ''}`}>
           {SPEEDS.map(s => (
-            <button key={s} disabled={s > 0 && sim.mustExpand} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
+            <button key={s} disabled={(s > 0 && sim.mustExpand) || (s > 1 && p.slow)} className={p.speed === s ? 'on' : ''} aria-label={s === 0 ? 'Pause' : undefined} onClick={() => p.setSpeed(s)}>{s === 0 ? '❚❚' : `${s}×`}</button>
           ))}
         </div>
       </div>

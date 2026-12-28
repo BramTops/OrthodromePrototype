@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useGame } from './ctx';
 import { AirportIcon, TrashIcon } from './icons';
-import { activeTriggers, keyOf, track, type Tracker, type Trigger } from './triggers';
+import { activeTriggers, HOLD_DAYS, keyOf, track, type Tracker, type Trigger } from './triggers';
 
 interface Item extends Trigger { id: number; leaving?: boolean }
-
-const HOLD_DAYS = 1 / 4; // a queue around its limit crosses it with every departure: its notification stays this long after the last time
 
 /** Below the map button: one notification per active trigger, the newest at the bottom. */
 export function Notifications({ tracker }: { tracker: Tracker }) {

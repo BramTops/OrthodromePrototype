@@ -12,7 +12,7 @@ import { SimCtx, type Ctx, type Dialog } from './ctx';
 import { costParts, ExpandDialog, ResearchDialog, StartScreen } from './dialogs';
 import { sample, SAMPLE_MS } from './metrics';
 import { Notifications } from './Notifications';
-import { KINDS, track, type Kind, type Tracker } from './triggers';
+import { KINDS, redAlert, track, type Kind, type Tracker } from './triggers';
 import { BottomBar, MapMenu, Notices, personalBest, SPEEDS, type AaMode, type ListId, type MapView } from './panels';
 import { loadSaves, newSaveKey, type SavedRun } from './saves';
 import { submitScore } from './scores';
@@ -151,10 +151,11 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
   const pick = useCallback((s: Selection) => { play('select'); setSel(s); }, []); // on the globe
   const fail = useCallback((text: string) => { play('error'); setToast(text); }, []);
   const changeSpeed = useCallback((s: number) => {
+    if (s > 1 && redAlert(sim, tracker)) return fail('No faster than 1× while an airport is losing you reputation');
     if (s && slowStart.current) { s = 1; slowStart.current = false; }
     if (s !== speedRef.current) play(s ? 'speed' : 'pause', s ? 1 + SPEEDS.indexOf(s) / 8 : 1); // faster sounds higher
     setSpeed(s);
-  }, []);
+  }, [sim, tracker]);
   const changeView = useCallback((v: MapView) => { localStorage.setItem(VIEW_KEY, v); setView(v); }, []);
   const changeAa = useCallback((m: AaMode) => { localStorage.setItem(AA_KEY, m); setAa(m); }, []);
   useEffect(() => {
@@ -213,6 +214,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
         if (speedRef.current === 0) slowStart.current = true;
         setSpeed(s => Math.min(s, 1)); // stays paused when paused
       }
+      if (speedRef.current !== null && speedRef.current > 1 && redAlert(sim, tracker)) setSpeed(s => Math.min(s, 1)); // a red warning can return without being news
       g.setClock(sim.day + acc * STEP_HOURS / 24);
       const refresh = sim.version !== seen && now - lastUi >= UI_REFRESH_MS;
       // Also right before a refresh: the bars show sampled values, which would otherwise be a step behind now and then
@@ -298,7 +300,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [active, sim, dialog, sel, list]);
+  }, [active, sim, dialog, sel, list, changeSpeed]);
 
   const act = useCallback((fn: () => unknown, sound?: SoundName) => {
     const r = fn();
@@ -331,7 +333,7 @@ function Game({ sim: active, saveKey, saves, onResume, onDelete }: { sim: Sim; s
             {dialog?.kind === 'expand' && <ExpandDialog />}
             {dialog?.kind === 'stats' && <StatsDialog />}
           </div>
-          <BottomBar speed={sim.mustExpand ? 0 : speed} setSpeed={changeSpeed} list={list} setList={setList} />
+          <BottomBar speed={sim.mustExpand ? 0 : speed} slow={redAlert(sim, tracker)} setSpeed={changeSpeed} list={list} setList={setList} />
         </div>
       ) : (
         <StartScreen saves={saves} preview={preview} setPreview={setPreview} choosing={choosing}
