@@ -12,6 +12,7 @@ Goal and rules: gameplan.md, "Tech tree". Data `RESEARCH` in balance.ts, effects
 - 54 technologies (was 78), 8 links between tracts. Science is the trunk, planes branch off and can be skipped. Effects of the removed ones moved to those that stayed: the totals of the whole tree are about the same, except plane and retrofit prices (dropped).
 - Era is only a label (`era()` in ui/panels.tsx).
 - Old saves (version 1 and 2; owner): one in four travellers stays, waiting and on board. Old technologies keep their id and bring everything they need now; built gates, queue levels and runways bring the technology that opens them. Demand continues from its old level and eases to the new one.
+- Loading never fails on something unknown (owner): `forget` in save.ts removes it. Tested with a save that had all 78 technologies.
 - Win rule for the bots: 80% of the airports of the run open, then 7 days alive. The game does not show it. A full world is about 677 airports, too slow to repeat, so checks use `world=80` (64 airports).
 - Bots (scripts/bots.ts): one way of thinking for all levels; a level is only the chance to do something random. Aim: level 4 wins 90%. Do not keep tuning the bot (owner); results below.
 - Astra and Neon, last round: ready for a playtest.
@@ -32,7 +33,6 @@ Seeds 13 and 14. Just before (77 technologies, higher chances 5% / 20% / 50%; se
 
 ## Open
 
-- Saves from before the 54: not tested. Removed technologies are ignored, so their effects are lost; no migration yet (owner: later).
 - Perks `planePrice` and `retrofit` are no longer used by any technology.
 
 - Playtest by the owner: pace and prices.
