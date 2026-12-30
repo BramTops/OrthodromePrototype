@@ -30,7 +30,7 @@ export const B = {
   flyingHoursPerDay: 16,
   crewShiftH: 8, // a flight that takes longer needs a relief crew: makes slow planes earn less on long connections (owner), without touching short ones
   crewPerSeatH: 40, // $ per seat for every hour above that
-  sellFactor: 0.5,
+  sellFactor: 0.65,
   countryPriceK: 100_000, // spec had 250K: start cash could not buy any large neighbour
   countryPriceMin: 100_000,
   routeBase: 20_000,

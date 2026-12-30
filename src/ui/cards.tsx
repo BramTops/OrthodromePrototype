@@ -283,19 +283,32 @@ function PlaneTrack({ p }: { p: Plane }) {
   );
 }
 
+/** Swaps the plane for the next type up or down; disabled with the reasons when none can fly here. */
+function SwapButton({ p, down = false }: { p: Plane; down?: boolean }) {
+  const { sim, act } = useGame();
+  const o = sim.replacement(p, down), name = down ? 'Downgrade' : 'Upgrade', sign = down ? '↓' : '↑';
+  if (!o) {
+    const blocks = sim.replacementBlocks(p, down);
+    return blocks.length > 0 && <button className="btn small sym" aria-label={name} disabled data-tip={`No ${name.toLowerCase()} possible. ${blocks.join('. ')}`}>{sign}</button>;
+  }
+  const s = sim.planeStats({ type: o.type.id, upgrades: o.upgrades }), poor = o.price > 0 && sim.cash < o.price;
+  return (
+    <button className="btn small sym" aria-label={name} disabled={poor}
+      data-tip={`${poor ? 'Not enough cash. ' : ''}${name} for ${o.price < 0 ? '+' : ''}${money(Math.abs(o.price))}: replaces it with a ${o.type.name} (${s.seats} seats, ${num(s.speed)} km/h) on the spot, passengers included${down ? ' as far as they fit' : ''}. The price is the new plane${p.upgrades.length ? ' with the same upgrades' : ''} minus the sale of this one${o.price < 0 ? ', so you get money back' : ''}`}
+      onClick={() => act(() => sim.replacePlane(p.id, down), down ? 'sell' : 'upgrade')}>{sign}</button>
+  );
+}
+
 /** One plane of the selected connection. */
 function PlaneRow({ p, last, loss }: { p: Plane; last: boolean; loss: number }) {
   const { sim, act, select } = useGame();
   const upgrades = RESEARCH.filter(u => u.upgrade && sim.researched.has(u.id));
-  const next = sim.replacement(p), blocks = next ? [] : sim.replacementBlocks(p);
   return (
     <div className="plane">
       <div className="row-main">
         <span className="row-label"><PlaneIcon />{Sim.type(p.type).name} <span className="dim">#{p.id}</span></span>
-        {next && <button className="btn small sym" aria-label="Upgrade" disabled={sim.cash < next.price}
-          data-tip={`${sim.cash < next.price ? 'Not enough cash. ' : ''}Upgrade for ${money(next.price)}: replaces it with a ${next.type.name} (${sim.planeStats({ type: next.type.id, upgrades: next.upgrades }).seats} seats, ${num(sim.planeStats({ type: next.type.id, upgrades: next.upgrades }).speed)} km/h) on the spot, passengers included. The price is the new plane${p.upgrades.length ? ' with the same upgrades' : ''} minus the sale of this one`}
-          onClick={() => act(() => sim.replacePlane(p.id), 'upgrade')}>↑</button>}
-        {blocks.length > 0 && <button className="btn small sym" aria-label="Upgrade" disabled data-tip={`No upgrade possible. ${blocks.join('. ')}`}>↑</button>}
+        <SwapButton p={p} />
+        <SwapButton p={p} down />
         <button className="btn small danger sym" aria-label="Sell" data-tip={`Sell for +${money(sim.sellValue(p))} (${B.sellFactor * 100}% of its price)${last ? `. Last plane: selling it closes the connection${loss < 0 ? ` (${airportsDelta(loss)} connected airports)` : ''}` : ''}`}
           onClick={() => { act(() => sim.sellPlane(p.id), 'sell'); if (last) select(null, false); }}>$</button>
       </div>

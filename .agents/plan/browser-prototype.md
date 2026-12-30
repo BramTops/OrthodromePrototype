@@ -97,7 +97,7 @@ Built at the project root. Type-checks, builds, headless sim test runs; verified
 
 Supersedes the hangar, plane list/card, Fleet dialog, hovering "New connection" button and 2-minute averages above.
 
-- Owner: several planes per connection (mixed types); drag onto a locked airport in an owned country unlocks it too; first plane = cheapest that can fly it, any era; selling the last plane closes the connection; planes sell at 50%.
+- Owner: several planes per connection (mixed types); drag onto a locked airport in an owned country unlocks it too; first plane = cheapest that can fly it, any era; selling the last plane closes the connection; planes sell at 65%.
 - `sim.routeCheck` / `connectionCost` = total price; `openRoute` buys airport + connection + plane. `offer` adds Extra tanks when needed (there is no hangar to upgrade in first).
 - Reputation target = 75 - 120 x share turned away (`turnedAway`, measured in ops). Airport crowding by throughput removed; `B.capacity` only picks the airport model. simtest: careful bot stays at 64-76 in 12 countries over 500 days; `careless` bot loses in US, IN, BR, CN.
 - "Turning away" stays on for 6 game hours after the last person turned away (`turnedHoldDays`), so it does not flicker at every landing.
