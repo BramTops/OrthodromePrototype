@@ -48,7 +48,7 @@ export function Bar({ v, of, fmt, k, label, title, tone = '' }: { v: number; of:
     setText(val.current!, fmt(x));
   });
   return (
-    <span className="rate" data-tip={(title ?? `${Math.round(pct)}%`) + (r ? `\nLast ${r.minutes} minutes: ${fmt(r.min)} to ${fmt(r.max)}` : '')}>
+    <span className="rate" data-tip={(title ?? `${Math.round(pct)}%`) + (r ? `\nLast ${r.minutes * 60} seconds: ${k!.endsWith('.queue') ? 'average low ' : ''}${fmt(r.min)} to ${fmt(r.max)}` : '')}>
       {label && <small>{label}</small>}
       <span className={'pbar ' + tone}>
         <i ref={fill} />

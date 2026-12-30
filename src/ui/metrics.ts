@@ -3,8 +3,8 @@
 import type { Sim } from '../sim/sim';
 
 export const SAMPLE_MS = 200;
-const RANGE_MS = 270_000; // owner: 4.5 real minutes (+50% from 3 min)
-const QUEUE_RANGE_MS = 90_000; // owner: the marks of queue bars must let go of an old peak sooner
+const RANGE_MS = 180_000; // owner: 3 real minutes
+const QUEUE_RANGE_MS = 60_000; // owner: the marks of queue bars must let go of an old peak sooner
 const TREND_MS = 60_000;
 const RECENT_MS = 5_000; // "now" side of the trend, smoothed over a few samples
 const BUCKET_MS = 1_000; // samples are merged per second, keeping their extremes
@@ -63,13 +63,15 @@ export function cur(key: string, fallback = 0): number {
   return h ? h[h.length - 1] : fallback;
 }
 
-/** Lowest and highest value over the last `minutes` (shorter for queues). */
+/** Lowest and highest value over the last `minutes`. Queues: shorter, and `min` is the average of the lowest quarter,
+ *  because every boarding empties the queue and the true minimum would stay at 0 (owner). */
 export function range(key: string): { min: number; max: number; minutes: number } | null {
   const h = hist.get(key);
   if (!h) return null;
-  const ms = key.endsWith('.queue') ? QUEUE_RANGE_MS : RANGE_MS;
-  let min = Infinity, max = -Infinity;
-  for (let k = h.length - STRIDE; k >= 0 && (max === -Infinity || h[k] >= lastSeen - ms); k -= STRIDE) { min = Math.min(min, h[k + 1]); max = Math.max(max, h[k + 2]); }
+  const queue = key.endsWith('.queue'), ms = queue ? QUEUE_RANGE_MS : RANGE_MS, lows: number[] = [];
+  let max = -Infinity;
+  for (let k = h.length - STRIDE; k >= 0 && (max === -Infinity || h[k] >= lastSeen - ms); k -= STRIDE) { lows.push(h[k + 1]); max = Math.max(max, h[k + 2]); }
+  const low = lows.sort((a, b) => a - b).slice(0, queue ? Math.ceil(lows.length / 4) : 1), min = low.reduce((t, x) => t + x, 0) / low.length;
   return { min, max, minutes: ms / 60_000 };
 }
 
