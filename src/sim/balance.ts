@@ -28,6 +28,8 @@ export const B = {
   layoverH: 6, // inconvenience of one layover, in hours of travel time, on top of the real wait for the next flight
   queueWeight: 0.3, // share of the real queueing time people count on when choosing a flight; too low on purpose: they assume management will fix it soon
   flyingHoursPerDay: 16,
+  crewShiftH: 8, // a flight that takes longer needs a relief crew: makes slow planes earn less on long connections (owner), without touching short ones
+  crewPerSeatH: 40, // $ per seat for every hour above that
   sellFactor: 0.65,
   countryPriceK: 100_000, // spec had 250K: start cash could not buy any large neighbour
   countryPriceMin: 100_000,
@@ -61,19 +63,19 @@ export interface AircraftType {
 
 /** In the order planes are upgraded in; the runway they need must never go down (Sim.runwayExtension). Each needs a model in globe/world/models.ts. */
 export const AIRCRAFT: AircraftType[] = [
-  { id: 'sparrow', name: 'Sparrow 21', seats: 21, speed: 280, range: 1500, runway: 900, costPerKm: 1.45, landingFee: 0, price: 30_000 },
-  { id: 'heron', name: 'Heron 32', seats: 32, speed: 330, range: 2400, runway: 1200, costPerKm: 2.1, landingFee: 0, price: 60_000 },
-  { id: 'pelican', name: 'Pelican 44', seats: 44, speed: 430, range: 2800, runway: 1400, costPerKm: 2.9, landingFee: 0, price: 95_000 },
-  { id: 'albatross', name: 'Albatross 60', seats: 60, speed: 480, range: 5500, runway: 1800, costPerKm: 4.0, landingFee: 450, price: 150_000 },
-  { id: 'kestrel', name: 'Kestrel 70', seats: 70, speed: 600, range: 3000, runway: 1800, costPerKm: 4.2, landingFee: 600, price: 200_000 },
-  { id: 'condor', name: 'Condor 95', seats: 95, speed: 600, range: 8000, runway: 2100, costPerKm: 6.3, landingFee: 1_500, price: 275_000 },
-  { id: 'swift', name: 'Swift 100', seats: 100, speed: 650, range: 4500, runway: 2100, costPerKm: 6.0, landingFee: 1_600, price: 340_000 },
-  { id: 'arrow', name: 'Arrow 110', seats: 110, speed: 850, range: 7000, runway: 2500, costPerKm: 7.2, landingFee: 2_000, price: 480_000 },
-  { id: 'dart', name: 'Dart 150', seats: 150, speed: 850, range: 5000, runway: 2500, costPerKm: 8.7, landingFee: 4_000, price: 760_000 },
-  { id: 'titan', name: 'Titan 300', seats: 300, speed: 900, range: 11000, runway: 2500, costPerKm: 16.5, landingFee: 30_000, price: 1_700_000 },
+  { id: 'sparrow', name: 'Sparrow 21', seats: 21, speed: 280, range: 1100, runway: 900, costPerKm: 1.45, landingFee: 0, price: 30_000 },
+  { id: 'heron', name: 'Heron 32', seats: 32, speed: 330, range: 1800, runway: 1200, costPerKm: 2.1, landingFee: 0, price: 60_000 },
+  { id: 'pelican', name: 'Pelican 44', seats: 44, speed: 430, range: 2100, runway: 1400, costPerKm: 2.9, landingFee: 0, price: 95_000 },
+  { id: 'albatross', name: 'Albatross 60', seats: 60, speed: 480, range: 4100, runway: 1800, costPerKm: 4.0, landingFee: 450, price: 150_000 },
+  { id: 'kestrel', name: 'Kestrel 70', seats: 70, speed: 600, range: 2300, runway: 1800, costPerKm: 4.2, landingFee: 600, price: 200_000 },
+  { id: 'condor', name: 'Condor 95', seats: 95, speed: 600, range: 6000, runway: 2100, costPerKm: 6.3, landingFee: 1_500, price: 275_000 },
+  { id: 'swift', name: 'Swift 100', seats: 100, speed: 650, range: 3400, runway: 2100, costPerKm: 6.0, landingFee: 1_600, price: 340_000 },
+  { id: 'arrow', name: 'Arrow 110', seats: 110, speed: 850, range: 5300, runway: 2500, costPerKm: 7.2, landingFee: 2_000, price: 480_000 },
+  { id: 'dart', name: 'Dart 150', seats: 150, speed: 850, range: 3800, runway: 2500, costPerKm: 8.7, landingFee: 4_000, price: 760_000 },
+  { id: 'titan', name: 'Titan 300', seats: 300, speed: 900, range: 8300, runway: 2500, costPerKm: 16.5, landingFee: 30_000, price: 1_700_000 },
 ];
 
-export type UpgradeId = 'cabin' | 'tuning' | 'tanks' | 'efficiency';
+export type UpgradeId = 'cabin' | 'tuning' | 'tanks'; // 'tanks' = the long-range kit, an id from before fuel was dropped: saves hold it
 
 /** What research makes better by itself, for everything the player has: each a multiplier (see rules.perk). */
 export type Perk = 'cost' | 'turnaround' | 'holding' | 'queue' | 'grace' | 'drain' | 'planePrice' | 'retrofit' | 'routePrice' | 'runwayPrice' | 'gatePrice';
@@ -103,22 +105,21 @@ export const RESEARCH: Research[] = [
   { id: 'albatross', lane: 'planes', name: "Albatross 60", cost: 1_100_000, requires: ['radio'], unlocksType: 'albatross', desc: "Four engines, made to cross oceans." },
   { id: 'kestrel', lane: 'planes', name: "Kestrel 70", cost: 1_250_000, requires: ['turbine'], unlocksType: 'kestrel', desc: "The first turboprop. An economical shuttle for busy routes with short runways." },
   { id: 'condor', lane: 'planes', name: "Condor 95", cost: 2_300_000, requires: ['tanks'], unlocksType: 'condor', desc: "The last great piston airliner. No propeller plane flies further." },
-  { id: 'swift', lane: 'planes', name: "Swift 100", cost: 2_100_000, requires: ['efficiency'], unlocksType: 'swift', desc: "As fast as propellers get, and cheap to run. Not for the longest routes." },
-  { id: 'jet', lane: 'planes', name: "Arrow 110", cost: 5_500_000, requires: ['swept', 'longrunway'], unlocksType: 'arrow', desc: "The first jet airliner. Fast and thirsty, and it needs long runways." },
+  { id: 'swift', lane: 'planes', name: "Swift 100", cost: 2_100_000, requires: ['turbine'], unlocksType: 'swift', desc: "As fast as propellers get, and cheap to run. Not for the longest routes." },
+  { id: 'jet', lane: 'planes', name: "Arrow 110", cost: 5_500_000, requires: ['swept', 'longrunway'], unlocksType: 'arrow', desc: "The first jet airliner. Fast but costly to run, and it needs long runways." },
   { id: 'dart', lane: 'planes', name: "Dart 150", cost: 5_500_000, requires: ['bypass', 'longrunway'], unlocksType: 'dart', desc: "A twin jet that makes money on short hops." },
-  { id: 'winglets', lane: 'planes', name: "Winglets", year: 1989, cost: 2_500_000, requires: ['dart'], demand: 0.03, perks: { cost: 0.88 }, desc: "Bent wingtips save fuel, and look good on posters." },
+  { id: 'winglets', lane: 'planes', name: "Winglets", year: 1989, cost: 2_500_000, requires: ['dart'], demand: 0.03, perks: { cost: 0.88 }, desc: "Bent wingtips cut drag, and look good on posters." },
   { id: 'titan', lane: 'planes', name: "Titan 300", cost: 9_000_000, requires: ['winglets', 'halls'], unlocksType: 'titan', desc: "Two aisles. Wonderful when it is full, ruinous when it is not or when the flight is short. Three hundred people at once need a big hall." },
   { id: 'composites', lane: 'planes', name: "Carbon-fibre planes", year: 2011, cost: 5_000_000, requires: ['titan'], demand: 0.06, perks: { cost: 0.87 }, desc: "Baked, not riveted. Light, and it never rusts." },
   { id: 'tuning', lane: 'science', name: "Engine tuning", cost: 180_000, requires: [], upgrade: 'tuning', desc: "More speed. On short hops that hardly gives extra flights, but it does attract people." },
   { id: 'pressure', lane: 'science', name: "Pressurised cabin", year: 1940, cost: 300_000, requires: ['tuning'], demand: 0.06, desc: "Strong engines pump air into the cabin: fly above the weather, without sore ears." },
   { id: 'alloys', lane: 'science', name: "Light alloys", cost: 350_000, requires: ['pressure'], perks: { planePrice: 0.95 }, desc: "Lighter sheets need fewer ribs and rivets. The factory passes on the savings." },
   { id: 'radio', lane: 'science', name: "Radio beacons", year: 1946, cost: 250_000, requires: ['pressure'], perks: { routePrice: 0.85 }, desc: "New connections are quick to set up when radio marks the way." },
-  { id: 'tanks', lane: 'science', name: "Extra fuel tanks", cost: 600_000, requires: ['radio'], upgrade: 'tanks', desc: "Now that planes find their way, they can go further." },
+  { id: 'tanks', lane: 'science', name: "Long-range kit", cost: 600_000, requires: ['radio'], upgrade: 'tanks', desc: "Now that planes find their way, they can go further." },
   { id: 'turbine', lane: 'science', name: "Turboprop engines", year: 1953, cost: 900_000, requires: ['tanks'], demand: 0.04, perks: { cost: 0.92 }, desc: "Fewer moving parts, hardly any vibration." },
   { id: 'heat', lane: 'science', name: "Superalloys", cost: 450_000, requires: ['alloys', 'turbine'], perks: { retrofit: 0.85 }, desc: "Heat-resistant parts survive an overhaul. Workshops can reuse more of the old engine." },
-  { id: 'efficiency', lane: 'science', name: "Fuel-saving engines", cost: 800_000, requires: ['turbine'], upgrade: 'efficiency', desc: "Hotter engines burn less fuel." },
-  { id: 'swept', lane: 'science', name: "Swept wings", year: 1958, cost: 2_000_000, requires: ['efficiency'], demand: 0.04, perks: { cost: 0.93 }, desc: "Made for the speed of jets, and the older planes borrow the smooth lines." },
-  { id: 'microchip', lane: 'science', name: "Computers", year: 1964, cost: 1_200_000, requires: ['swept'], demand: 0.03, perks: { turnaround: 0.95, cost: 0.96 }, desc: "As big as a room. Plans crews, fuel and bags overnight." },
+  { id: 'swept', lane: 'science', name: "Swept wings", year: 1958, cost: 2_000_000, requires: ['turbine'], demand: 0.04, perks: { cost: 0.93 }, desc: "Made for the speed of jets, and the older planes borrow the smooth lines." },
+  { id: 'microchip', lane: 'science', name: "Computers", year: 1964, cost: 1_200_000, requires: ['swept'], demand: 0.03, perks: { turnaround: 0.95, cost: 0.96 }, desc: "As big as a room. Plans crews, gates and bags overnight." },
   { id: 'bypass', lane: 'science', name: "Turbofan engines", year: 1970, cost: 2_800_000, requires: ['microchip'], demand: 0.05, perks: { cost: 0.87 }, desc: "A fan as wide as a cabin: quieter and thriftier." },
   { id: 'recorder', lane: 'science', name: "Black box", year: 1975, cost: 800_000, requires: ['bypass'], demand: 0.06, perks: { drain: 0.75 }, desc: "Every accident happens only once. Travellers notice that flying became safer." },
   { id: 'simulator', lane: 'science', name: "Flight simulator", year: 1980, cost: 1_000_000, requires: ['recorder'], demand: 0.04, perks: { drain: 0.73 }, desc: "Crews practise the bad days on the ground." },
@@ -160,9 +161,8 @@ export const RESEARCH: Research[] = [
   { id: 'autoland', lane: 'runways', name: "Automatic landing", year: 1965, cost: 1_300_000, requires: ['atc', 'microchip'], perks: { holding: 0.8 }, desc: "A computer puts the wheels down before the pilots see the runway." },
 ];
 
-export const UPGRADE_EFFECT: Record<UpgradeId, { seats?: number; speed?: number; range?: number; cost?: number }> = {
+export const UPGRADE_EFFECT: Record<UpgradeId, { seats?: number; speed?: number; range?: number }> = {
   cabin: { seats: 1.15 },
   tuning: { speed: 1.15 },
   tanks: { range: 1.25 },
-  efficiency: { cost: 0.9 },
 };

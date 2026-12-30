@@ -282,7 +282,7 @@ export class Sim {
     const type = AIRCRAFT.find(t => t.runway > this.runway(i)); // sorted by runway need
     return type ? { type, cost: (type.runway - this.runway(i)) * B.runwayPerM * this.perk('runwayPrice') } : null;
   }
-  /** What a new plane for this distance costs: it comes with the extra tanks when it needs them and they are researched
+  /** What a new plane for this distance costs: it comes with the long-range kit when it needs it and it is researched
    *  (planes belong to a connection, so they cannot be upgraded before they are put on it). A string says why not. */
   offer(t: AircraftType, km: number, runway: number): Offer | string {
     const tanks: UpgradeId[] = t.range < km && this.researched.has('tanks') ? ['tanks'] : [];

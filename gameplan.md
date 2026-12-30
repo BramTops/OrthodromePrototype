@@ -90,9 +90,9 @@ Sources: owner's assessment, plus a small sample of Steam reviews. The game is s
 | Boarding & deboarding | Everyone deboards first. Final arrivals leave the simulation and transfers join their next queue. Board longest-waiting passengers for the next stop first. A large arrival can briefly overwhelm an outgoing queue |
 | Queues & overflow | One queue per outgoing flight at each airport (plus an unrouted queue for passengers stranded at a frontier airport). Soft cap per queue (upgradable via airport queue level): queues can exceed their cap into red-zone overflow and passengers wait until resolved — one queue can overflow while other queues at the same airport stay underused |
 | Routes | Cost to open grows with distance; assigned planes set frequency. No timetables |
-| Aircraft | Fictional types with realistic seats, range, speed, operating cost and runway need, unlocked by research |
+| Aircraft | Fictional types with realistic seats, range, speed, operating cost and runway need, unlocked by research. No fuel. A flight of more than 8 hours needs a relief crew, paid per seat and extra hour (owner, 2026-12-30) |
 | Airports | Three separate upgrades: queue level (soft cap of each queue), runway length (to what the next aircraft type needs, $1K per metre) and gates (planes at the airport at the same time: medium starts with 1, large with 2, max 8). At most one plane per connection at an airport, even with free gates. One runway per gate up to 4; the gates pick the 3D model. A plane without a free gate flies full rounds in a holding pattern before the airport; first come, first served, but a plane waiting for another one of its own connection goes behind the other connections |
-| Money | Paid on boarding per leg as a proportional slice of the direct origin-destination fare (`remainingFare × legKm / remainingPathKm`, estimating remaining straight-line distance when unconnected — zero detour profit), minus operating costs and landing fees. Prototype: cash may go negative, which only blocks purchases |
+| Money | Paid on boarding per leg as a proportional slice of the direct origin-destination fare (`remainingFare × legKm / remainingPathKm`, estimating remaining straight-line distance when unconnected — zero detour profit), minus operating costs, landing fees and relief crews. Prototype: cash may go negative, which only blocks purchases |
 | Reputation | One company value (0–100). Sustained overflow drains it. Brief surges are harmless. Fair is 1 layover plus 1 per 1,500 km of direct distance. Averaged over everybody who arrives, a journey with that or fewer earns 1 point per day and every layover above it costs 1, so bad journeys are fine as long as good ones balance them. There is no other recovery (owner, 2026-12-28). Zero ends the run |
 
 ### World and unlocking
@@ -114,7 +114,7 @@ The network that works in one era should be wrong in the next.
 | Era | Effect on the network |
 |---|---|
 | 1950s | Slow, short-range propellers: chains of stopovers, small hubs |
-| 1960s-70s | Jets and wide-bodies: longer legs, big hubs; fuel shocks |
+| 1960s-70s | Jets and wide-bodies: longer legs, big hubs |
 | 1980s-90s | Mass travel: hubs overflow, point-to-point pays off |
 | 2000s-20s | Very long range: hubs can be bypassed; demand shocks |
 | Future | Electric (short range), supersonic, emission rules |
@@ -277,7 +277,7 @@ Prototype rule: build only 1950s content, but keep era-based values in data so l
 | Ghost of your best | Show previous connected-airport counts over time when replaying a seed | Strong reason for one more run |
 | Good events too | New tourist hotspot, world fair, oil find | Events create chances, not only damage |
 | Plan while paused | Ghost routes, preview coverage changes, undo | Rewards optimising, keeps it easy to try |
-| World traits | Each run has a twist, e.g. costly fuel or an island boom | Runs differ in strategy, not only in airports |
+| World traits | Each run has a twist, e.g. an island boom | Runs differ in strategy, not only in airports |
 | Periodic picks (replaces money) | Choose a plane, route or upgrade every period | Simplest economy; possible later game mode |
 
 
@@ -335,7 +335,7 @@ Answer two questions: is routing travellers fun, and does the interface work? No
 
 Current numbers: `AIRCRAFT` in `src/sim/balance.ts`. Seven propeller planes (Sparrow, Heron, Pelican, Albatross, Kestrel, Condor, Swift) and three jets (Arrow, Dart, Titan).
 
-Planes stay on their connection and sell for 65%. A new plane includes Extra tanks when the distance needs them.
+Planes stay on their connection and sell for 65%. A new plane includes the Long-range kit when the distance needs it.
 
 ### Tech tree
 

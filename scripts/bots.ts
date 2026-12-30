@@ -79,7 +79,7 @@ export class Bot {
       () => sim.openRoute(i, this.pick(open)!), () => sim.openRoute(i, this.pick(open)!),
       () => r && sim.buyPlane(this.pick(types)!.id, r.id), () => p && sim.replacePlane(p.id), () => p && sim.sellPlane(p.id),
       () => sim.addGate(i), () => sim.upgradeAirport(i), () => sim.extendRunway(i),
-      () => !this.order && sim.research(this.pick(RESEARCH)!.id), () => p && sim.applyUpgrade(p.id, this.pick(['cabin', 'tuning', 'tanks', 'efficiency'] as UpgradeId[])!),
+      () => !this.order && sim.research(this.pick(RESEARCH)!.id), () => p && sim.applyUpgrade(p.id, this.pick(['cabin', 'tuning', 'tanks'] as UpgradeId[])!),
       () => sim.openNextAirport(),
       () => this.rnd() < 0.1 && sim.unlockCountry(this.pick([...sim.airportsByCountry.keys()].filter(c => sim.countryStatus(c) === 'available')) ?? ''),
     ];
@@ -286,7 +286,7 @@ export class Bot {
       if (ends.length && cost < 0.5 * free() && ends.every(i => !sim.airportLock(i, 'runway'))) { for (const i of ends) while (sim.runway(i) < type!.runway && !sim.extendRunway(i)); sim.flush(); break; }
     }
     // Better cabins and engines in the planes there are
-    for (const u of ['cabin', 'efficiency', 'tuning'] as UpgradeId[]) if (sim.researched.has(u)) {
+    for (const u of ['cabin', 'tuning'] as UpgradeId[]) if (sim.researched.has(u)) {
       const todo = sim.planes.filter(p => !p.upgrades.includes(u)), cost = todo.reduce((t, p) => t + sim.upgradeCost(p), 0);
       if (todo.length && cost < 0.5 * free()) { sim.applyUpgradeFleet(u); sim.flush(); }
     }
@@ -334,7 +334,7 @@ export class Bot {
         const usable = sim.routes.filter(x => x.dist <= t.range && sim.runway(x.a, x.b) >= t.runway).length / n;
         v += usable * (0.5 * cost * Math.max(0, 1 - t.costPerKm / t.seats / perSeat) + income * (0.12 + 0.1 * gates + 0.2 * thick) * Math.min(2, Math.max(0, t.seats * t.speed / size - 1)));
       }
-      if (r.upgrade) v += { cabin: 0.08 * cost + 0.02 * income, tuning: 0.03 * income, efficiency: 0.08 * cost, tanks: 0.002 * income }[r.upgrade];
+      if (r.upgrade) v += { cabin: 0.08 * cost + 0.02 * income, tuning: 0.03 * income, tanks: 0.002 * income }[r.upgrade];
       if (r.opens?.gates) v += income * (0.005 + 0.15 * full);
       if (r.opens?.queue) v += income * (0.01 + 0.15 * this.crowded) * stuck + 2_000 * stuck; // also an insurance
       if (r.opens?.runway) v += income * 0.02 * short;

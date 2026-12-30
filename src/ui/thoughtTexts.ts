@@ -185,7 +185,6 @@ export const THOUGHTS = {
     'Is this plane even supposed to leave?',
     'The safety briefing got very personal.',
     'I clapped. It echoed.',
-    'Who pays for all this fuel?',
     'Home alone. At three thousand metres.',
     'I see empty seats. They\'re everywhere.',
     'You talkin\' to me? There\'s nobody else here.',
@@ -240,7 +239,6 @@ export const THOUGHTS = {
     'Hello, gorgeous.',
     'Oh, the places we\'ll go in this!',
     'To infinity, and a bit past it!',
-    'She\'ll make the Kessel run. Probably with a fuel stop.',
   ],
   /** Arrived on a new direct flight where people had to change planes before. {from} and {to} = its ends */
   direct: [
