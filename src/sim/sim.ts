@@ -2,6 +2,7 @@
 // (systems/) over one plain-data state (state.ts); see gameplan.md §7 "Simulation architecture".
 // No rendering or DOM code here. tick(dtDays) advances a fraction of a day; rates are per day.
 import { AIRCRAFT, B, RESEARCH, UPGRADE_EFFECT, type AircraftType, type AirportUpgrade, type Perk, type UpgradeId } from './balance.ts';
+import { deboard } from './passengers.ts';
 import * as R from './rules.ts';
 import { Scheduler } from './scheduler.ts';
 import { createState, type Env, type Plane, type PlaneStats, type Queue, type Route, type SimState, type World } from './state.ts';
@@ -333,7 +334,7 @@ export class Sim {
   // ---------- commands (the only writers of player-owned state; signals tell systems what to redo) ----------
 
   private spend(cost: number): Result {
-    if (this.state.cash < cost) return 'Not enough cash';
+    if (cost > 0 && this.state.cash < cost) return 'Not enough cash';
     this.state.cash -= cost;
     return null;
   }
@@ -429,32 +430,43 @@ export class Sim {
     this.state.planes = this.planes.filter(x => x.id !== planeId);
     this.state.cash += this.sellValue(p); this.changed('fleet'); return null;
   }
-  /** The next unlocked type above the plane's own (one level at a time) that can fly its connection. `price` = new plane minus the sale of this one. */
-  replacement(p: Plane): Offer | null {
-    const r = this.routes.find(x => x.id === p.route)!, types = this.unlockedTypes();
-    const o = types.slice(types.findIndex(t => t.id === p.type) + 1).map(t => this.offer(t, r.dist, this.runway(r.a, r.b))).filter(x => typeof x !== 'string')[0];
+  /** Unlocked types above the plane's own, or below it with `down`, nearest first. */
+  private otherTypes(p: Plane, down: boolean): AircraftType[] {
+    const types = this.unlockedTypes(), k = types.findIndex(t => t.id === p.type);
+    return down ? types.slice(0, k).reverse() : types.slice(k + 1);
+  }
+  /** The next unlocked type above the plane's own, or below it with `down` (one level at a time), that can fly its connection.
+   *  `price` = new plane minus the sale of this one, negative when that pays out. */
+  replacement(p: Plane, down = false): Offer | null {
+    const r = this.routes.find(x => x.id === p.route)!;
+    const o = this.otherTypes(p, down).map(t => this.offer(t, r.dist, this.runway(r.a, r.b))).filter(x => typeof x !== 'string')[0];
     if (!o) return null;
-    const keep = p.upgrades.filter(u => !o.upgrades.includes(u)); // fitted to the new plane too, so it never has fewer seats or less speed
+    const keep = p.upgrades.filter(u => !o.upgrades.includes(u)); // fitted to the new plane too, so an upgrade never has fewer seats or less speed
     return { ...o, upgrades: [...o.upgrades, ...keep], price: o.price + keep.length * this.upgradeCost({ type: o.type.id }) - this.sellValue(p) };
   }
-  /** Why each unlocked type above the plane's own cannot fly its connection, for when there is no replacement. Empty = it is the newest type. */
-  replacementBlocks(p: Plane): string[] {
-    const r = this.routes.find(x => x.id === p.route)!, types = this.unlockedTypes(), m = (v: number) => `${v.toLocaleString('en-US')} m`;
-    return types.slice(types.findIndex(t => t.id === p.type) + 1).flatMap(t => {
+  /** Why each unlocked type above (or below) the plane's own cannot fly its connection, for when there is no replacement. Empty = there is no such type. */
+  replacementBlocks(p: Plane, down = false): string[] {
+    const r = this.routes.find(x => x.id === p.route)!, m = (v: number) => `${v.toLocaleString('en-US')} m`;
+    return this.otherTypes(p, down).flatMap(t => {
       const why = this.offer(t, r.dist, this.runway(r.a, r.b));
       if (typeof why !== 'string') return [];
       const short = [r.a, r.b].filter(i => this.runway(i) < t.runway).map(i => `${this.airports[i].iata} (${m(this.runway(i))})`);
       return [`${t.name}: ${why === 'Runway too short' ? `runway too short at ${short.join(' and ')}, needs ${m(t.runway)}` : why.toLowerCase()}`];
     });
   }
-  /** Swaps the plane for its replacement on the spot. The id stays, so position, direction and passengers do too. */
-  replacePlane(planeId: number): Result {
+  /** Swaps the plane for its replacement on the spot. The id stays, so position, direction and passengers do too;
+   *  those without a seat in a smaller plane get off as if it was sold. */
+  replacePlane(planeId: number, down = false): Result {
     const p = this.planes.find(x => x.id === planeId); if (!p) return 'Not found';
-    const o = this.replacement(p); if (!o) return 'No newer plane';
+    const o = this.replacement(p, down); if (!o) return down ? 'No smaller plane' : 'No newer plane';
     const e = this.spend(o.price); if (e) return e;
     const seats = this.planeStats(p).seats, op = this.state.planeOps.get(planeId);
     p.type = o.type.id; p.upgrades = o.upgrades;
-    if (op) op.load *= seats / this.planeStats(p).seats; // same people, other number of seats
+    if (op) {
+      const now = this.planeStats(p).seats;
+      op.load = Math.min(1, op.load * seats / now); // same people, other number of seats
+      deboard(this.world, this.state, op.mode === 'fly' || op.mode === 'hold' ? R.goal(op) : R.origin(op), op.pax.splice(now));
+    }
     this.changed('fleet'); return null;
   }
   research(id: string): Result {

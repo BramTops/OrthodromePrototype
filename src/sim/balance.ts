@@ -28,7 +28,7 @@ export const B = {
   layoverH: 6, // inconvenience of one layover, in hours of travel time, on top of the real wait for the next flight
   queueWeight: 0.3, // share of the real queueing time people count on when choosing a flight; too low on purpose: they assume management will fix it soon
   flyingHoursPerDay: 16,
-  sellFactor: 0.5,
+  sellFactor: 0.65,
   countryPriceK: 100_000, // spec had 250K: start cash could not buy any large neighbour
   countryPriceMin: 100_000,
   routeBase: 20_000,
