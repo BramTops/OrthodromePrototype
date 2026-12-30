@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Globe, type Selection } from '../globe/Globe';
 import { LEGEND, type ColorMode } from '../globe/colors';
 import { loadWorld, type WorldAssets } from '../globe/world/ground';
+import { crewCost } from '../sim/rules';
 import { serialize } from '../sim/save';
 import { Sim } from '../sim/sim';
 import { pickAirports } from '../sim/subset';
@@ -80,6 +81,7 @@ function quote(sim: Sim, from: number, to: number | null, km: number): { html: s
     ok: !why,
     html: `<b>${name(from)} – ${to === null ? '…' : `${name(to)} ${sim.airports[to].shortName}`}</b> <span>${num(km)} km</span>`
       + (c.plane ? `<br><strong>${money('cost' in c ? c.cost : c.total)}</strong><span>of ${money(sim.cash)} cash</span><br><span>${costParts(c)}</span>` : '')
+      + (c.plane && crewCost(c.plane.type, km) ? `<br><span>${num(km / c.plane.type.speed)} h flight: relief crew ${money(crewCost(c.plane.type, km))} each time</span>` : '')
       + (demand ? `<br><span>Demand ${num(demand)}/day</span>` : '')
       + (gain ? `<br><span>+${gain} connected airport${gain > 1 ? 's' : ''}</span>` : '')
       + (opens > 0 ? `<br><span>Starts at the opening, ${sim.dateText(opens)}</span>` : '')

@@ -63,8 +63,10 @@ export function missingTech(s: SimState, kind: AirportUpgrade, value: number) {
 }
 /** Hours a plane with this many seats stands at a gate. */
 export function turnaround(s: SimState, seats: number): number { return (B.boardingH + B.boardingSeatH * Math.max(0, seats - 60)) * perk(s, 'turnaround'); }
-/** What one flight costs: flying and the landing fee. */
-export function flightCost(s: SimState, p: { costPerKm: number; landingFee: number }, km: number): number { return km * p.costPerKm * perk(s, 'cost') + p.landingFee; }
+/** Relief crew of one flight; 0 when it fits in one shift. */
+export function crewCost(p: { seats: number; speed: number }, km: number): number { return B.crewPerSeatH * p.seats * Math.max(0, km / p.speed - B.crewShiftH); }
+/** What one flight costs: flying, the landing fee and the relief crew. */
+export function flightCost(s: SimState, p: { seats: number; speed: number; costPerKm: number; landingFee: number }, km: number): number { return km * p.costPerKm * perk(s, 'cost') + p.landingFee + crewCost(p, km); }
 /** Days a queue may overflow before it costs reputation. */
 export function graceDays(s: SimState): number { return B.overflowGraceDays * perk(s, 'grace'); }
 /** Passengers/day that really appeared at `from` for `to` lately (measured; fades between passengers). */
@@ -86,12 +88,12 @@ const AIRCRAFT_BY_ID = new Map(AIRCRAFT.map(t => [t.id, t]));
 export function aircraftType(id: string): AircraftType { return AIRCRAFT_BY_ID.get(id)!; }
 
 const STATS_CACHE = new Map<string, PlaneStats[]>();
-const UPGRADE_BIT: Record<UpgradeId, number> = { cabin: 1, tuning: 2, tanks: 4, efficiency: 8 };
+const UPGRADE_BIT: Record<UpgradeId, number> = { cabin: 1, tuning: 2, tanks: 4 };
 export function planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneStats {
   let mask = 0;
   for (let i = 0; i < p.upgrades.length; i++) mask |= UPGRADE_BIT[p.upgrades[i]];
   let table = STATS_CACHE.get(p.type);
-  if (!table) STATS_CACHE.set(p.type, table = new Array(16));
+  if (!table) STATS_CACHE.set(p.type, table = new Array(8));
   let s = table[mask];
   if (!s) {
     const t = AIRCRAFT_BY_ID.get(p.type)!;
@@ -99,7 +101,6 @@ export function planeStats(p: { type: string; upgrades: UpgradeId[] }): PlaneSta
     if (mask & 1) s.seats *= UPGRADE_EFFECT.cabin.seats!;
     if (mask & 2) s.speed *= UPGRADE_EFFECT.tuning.speed!;
     if (mask & 4) s.range *= UPGRADE_EFFECT.tanks.range!;
-    if (mask & 8) s.costPerKm *= UPGRADE_EFFECT.efficiency.cost!;
     s.seats = Math.round(s.seats);
     table[mask] = s;
   }

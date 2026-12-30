@@ -10,6 +10,7 @@ Goal and rules: gameplan.md, "Tech tree". Data `RESEARCH` in balance.ts, effects
 - Second opinions: Astra (operational perks, market growth, shorter jet path, junctions, forecast) and Neon.
 - View (owner, 2026-12-28): three tracts of two rows, each scrolls sideways by itself. Lines only inside a tract; what waits for another tract has a lock in its colour. Words instead of percentages (`WORDS`), figures in the tooltip.
 - 54 technologies (was 78), 8 links between tracts. Science is the trunk, planes branch off and can be skipped. Effects of the removed ones moved to those that stayed: the totals of the whole tree are about the same, except plane and retrofit prices (dropped).
+- 2026-12-30 (owner): no more fuel. Fuel-saving engines (flying costs -10%) is gone, what needed it needs Turboprop engines; Extra fuel tanks is now Long-range kit (id still `tanks`). All ranges about 25% shorter; relief crews on flights over 8 hours. The bot results below are from before.
 - Era is only a label (`era()` in ui/panels.tsx).
 - Old saves (version 1 and 2; owner): one in four travellers stays, waiting and on board. Old technologies keep their id and bring everything they need now; built gates, queue levels and runways bring the technology that opens them. Demand continues from its old level and eases to the new one.
 - Loading never fails on something unknown (owner): `forget` in save.ts removes it. Tested with a save that had all 78 technologies.

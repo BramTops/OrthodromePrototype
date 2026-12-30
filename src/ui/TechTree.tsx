@@ -70,7 +70,7 @@ const PERKS: Record<Perk, { good: string; bad: string; exact: string }> = {
   gatePrice: { good: 'cuts gate prices', bad: 'raises gate prices', exact: 'price of gates' },
 };
 const GROWS: Perk[] = ['queue', 'grace']; // more is better
-const UPGRADES = { seats: 'adds seats', speed: 'raises speed', range: 'extends range', cost: 'lowers flying costs' };
+const UPGRADES = { seats: 'adds seats', speed: 'raises speed', range: 'extends range' };
 const OPENS: Record<AirportUpgrade, (v: number) => string> = { gates: v => `Up to ${v} gates per airport`, queue: v => (v > 2 ? 'Doubles waiting room again' : 'Doubles waiting room'), runway: v => `Runways up to ${num(v)} m` };
 /** Extra demand compared with the least that everything it needs has already brought: demand adds up, so later on the same step means less. */
 const demandGrowth = (r: Research) => r.demand! / [...needs(r.id)].reduce((t, id) => t + (id === r.id ? 0 : byId.get(id)!.demand ?? 0), 1);
@@ -79,7 +79,7 @@ const demandGrowth = (r: Research) => r.demand! / [...needs(r.id)].reduce((t, id
 function effects(sim: Sim, r: Research): { text: string; exact?: string; bad?: boolean }[] {
   const t = AIRCRAFT.find(a => a.id === r.unlocksType), u = r.upgrade && UPGRADE_EFFECT[r.upgrade], list: ReturnType<typeof effects> = [];
   if (t) list.push({ text: `${t.seats} seats · ${t.speed} km/h` }, { text: `Flies ${num(t.range)} km` }, { text: `$${(t.costPerKm * sim.perk('cost') / t.seats).toFixed(3)} per seat-km` });
-  if (u) for (const [k, does] of Object.entries(UPGRADES) as [keyof typeof UPGRADES, string][]) if (u[k]) list.push({ text: `${cap(word(u[k] - 1))} ${does}`, exact: `${k === 'cost' ? 'flying costs' : k} ${pct(u[k] - 1)}` });
+  if (u) for (const [k, does] of Object.entries(UPGRADES) as [keyof typeof UPGRADES, string][]) if (u[k]) list.push({ text: `${cap(word(u[k] - 1))} ${does}`, exact: `${k} ${pct(u[k] - 1)}` });
   for (const [k, v] of Object.entries(r.opens ?? {}) as [AirportUpgrade, number][]) list.push({ text: OPENS[k](v) });
   if (r.demand) list.push({ text: `${cap(word(demandGrowth(r)))} raises demand`, exact: `demand ${pct(demandGrowth(r))}` });
   for (const [k, v] of Object.entries(r.perks ?? {}) as [Perk, number][]) {
