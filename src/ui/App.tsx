@@ -42,13 +42,26 @@ let playingViewed = false; // '/playing' is reported to Vercel Analytics once pe
 
 export function App() {
   const [sim, setSim] = useState<Sim | null>(null);
+  const [bootError, setBootError] = useState<Error | null>(null);
   const [saveKey, setSaveKey] = useState(newSaveKey); // where the current run is saved
   const [saves, setSaves] = useState<SavedRun[]>([]); // offered on the start screen
   // Console debugging: sim.state, sim.scheduler.report(), sim.scheduler.logs('routing')
   useEffect(() => { (window as unknown as { sim: Sim | null }).sim = sim; }, [sim]);
   useEffect(() => {
-    Promise.all(['airports', 'countries'].map(f => fetch(`/data/${f}.json`).then(r => r.json())))
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all(['airports', 'countries'].map(async f => {
+      const path = `/data/${f}.json`;
+      try {
+        const response = await fetch(path, { signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+      } catch (error) {
+        throw new Error(`Could not load ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      }
+    }))
       .then(([airports, countries]) => {
+        if (signal.aborted) return;
         const q = new URLSearchParams(location.search);
         const seed = Number(q.get('seed') ?? Date.now() % 1e9); // ?seed=123 replays a world
         const s = new Sim({ airports, countries } as WorldData, { seed, airports: pickAirports(airports, seed) });
@@ -62,8 +75,14 @@ export function App() {
         }
         setSaves(loadSaves({ airports, countries }));
         setSim(s);
+      })
+      .catch(error => {
+        if (!signal.aborted) setBootError(error instanceof Error ? error : new Error(String(error)));
       });
+    return () => controller.abort();
   }, []);
+  // The error boundary only catches render-time errors, not rejected promises in effects.
+  if (bootError) throw bootError;
   if (!sim) return <div className="loading">Loading world…</div>;
   return <Game sim={sim} saveKey={saveKey} saves={saves} onResume={r => { setSaveKey(r.key); setSim(r.sim); }}
     onDelete={key => { localStorage.removeItem(key); setSaves(saves.filter(r => r.key !== key)); }} />;
